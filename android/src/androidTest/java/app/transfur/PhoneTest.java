@@ -8,6 +8,38 @@ import java.nio.file.*;
 import static org.junit.Assert.*;
 
 public class PhoneTest {
+    // Cross a transfer block boundary without retaining the payload on a 16 MiB heap.
+    private static final int SAMPLE_SIZE = Transfer.BLOCK + 123;
+    private static final int CHUNK_SIZE = 64 * 1024;
+
+    private static void writeSample(Path path) throws IOException {
+        java.util.Random random = new java.util.Random(9);
+        byte[] chunk = new byte[CHUNK_SIZE];
+        try (OutputStream out = Files.newOutputStream(path)) {
+            for (int offset = 0; offset < SAMPLE_SIZE; offset += chunk.length) {
+                random.nextBytes(chunk);
+                out.write(chunk, 0, Math.min(chunk.length, SAMPLE_SIZE - offset));
+            }
+        }
+    }
+
+    private static void assertSample(Path path) throws IOException {
+        java.util.Random random = new java.util.Random(9);
+        byte[] expected = new byte[CHUNK_SIZE];
+        byte[] actual = new byte[CHUNK_SIZE];
+        try (DataInputStream in = new DataInputStream(Files.newInputStream(path))) {
+            for (int offset = 0; offset < SAMPLE_SIZE; offset += expected.length) {
+                random.nextBytes(expected);
+                int length = Math.min(expected.length, SAMPLE_SIZE - offset);
+                in.readFully(actual, 0, length);
+                for (int i = 0; i < length; i++) {
+                    if (expected[i] != actual[i]) fail(path + " differs at byte " + (offset + i));
+                }
+            }
+            assertEquals("Unexpected trailing bytes in " + path, -1, in.read());
+        }
+    }
+
     @Test public void launchAndRecreate() {
         try (ActivityScenario<Phone> scenario = ActivityScenario.launch(Phone.class)) {
             scenario.recreate();
@@ -22,10 +54,8 @@ public class PhoneTest {
         org.junit.Assume.assumeTrue(pin!=null && key!=null);
         Path dir=Files.createTempDirectory(InstrumentationRegistry.getInstrumentation()
                 .getTargetContext().getCacheDir().toPath(),"roundtrip");
-        byte[] bytes=new byte[Transfer.BLOCK+123];
-        new java.util.Random(9).nextBytes(bytes);
         Path source=dir.resolve("original");
-        Files.write(source,bytes);
+        writeSample(source);
         try(var socket=Link.dial("127.0.0.1",49495,pin); Link l=new Link(socket)) {
             l.login(key,"send");
             l.send(source,"sample",Transfer.SILENT);
@@ -35,9 +65,9 @@ public class PhoneTest {
             l.out.writeUTF("sample");
             l.out.flush();
             Path received=l.receive(dir,(n,s)->n.equals("sample"),Transfer.SILENT);
-            assertArrayEquals(bytes,Files.readAllBytes(received));
+            assertSample(received);
         }
-        assertArrayEquals(bytes,Files.readAllBytes(source));
+        assertSample(source);
     }
 
     @Test public void foregroundQueueAndResume() throws Exception {
