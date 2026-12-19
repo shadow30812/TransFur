@@ -3,8 +3,9 @@
 set -euo pipefail
 id=app.transfur.TransFur
 arch=$(uname -m)
-out="$PWD/desktop/build/distributions"
+out=${TRANSFUR_DIST_DIR:-"$PWD/desktop/build/distributions"}
 stage=$(mktemp -d)
+trap 'rm -rf -- "$stage"' EXIT
 tar -C "$stage" -xzf "$out/TransFur-$arch.tar.gz"
 app="$stage/TransFur"
 chmod -R go-w "$app"

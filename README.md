@@ -39,6 +39,22 @@ The protocol currently accepts up to 4 TiB per file and 100,000 entries per sync
 
 ## Build from source
 
+From the repository root, run one command after editing the code. You can build uncommitted changes.
+
+```sh
+./rebuild.sh          # Android APK, AppImage, Flatpak and portable Linux archive
+./rebuild.sh android  # Debug APK only
+./rebuild.sh linux    # All three Linux packages
+```
+
+Each run prints its output folder under `build/local-tests/`. Folder names include the Git revision, local time and a unique suffix. The `dirty` marker means the working tree had changes. Each folder contains a README, the licence and SHA-256 checksums. Run `sha256sum -c SHA256SUMS` inside that folder to check the files again.
+
+The script runs shared tests and the checks for your chosen platforms. Linux builds include the large-file test, which needs 6 GiB free in the temporary directory. Android builds run lint, build the test APK and verify the app signature. Run emulator tests separately using the instructions below. Rebuilding never installs or publishes the app.
+
+### Build tools
+
+The script checks your environment variables first. It also recognises a local tool directory at `~/.local/share/transfur-build/` or `$TRANSFUR_TOOLS`. The directory layout is `jdk/`, `sdk/`, `appimagetool` and `type2-runtime`. The Gradle wrapper downloads Gradle and dependencies on first use if needed.
+
 Use a JDK 17 with `JAVA_HOME` set. The Android build needs SDK platform 35 and build tools 35.0.0. Set `ANDROID_HOME` to the SDK directory. Android 10 or newer is required.
 
 ```sh

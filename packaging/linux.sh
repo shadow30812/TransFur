@@ -5,8 +5,10 @@ set -euo pipefail
 if [[ "${1:-}" != --built ]]; then
     ./gradlew -PdesktopOnly :core:test :desktop:test :desktop:installDist
 fi
-mkdir -p desktop/build/distributions
-stage=$(mktemp -d desktop/build/distributions/bundle.XXXXXX)
+out=${TRANSFUR_DIST_DIR:-"$PWD/desktop/build/distributions"}
+mkdir -p "$out"
+stage=$(mktemp -d)
+trap 'rm -rf -- "$stage"' EXIT
 app="$stage/TransFur"
 mkdir -p "$app"
 cp -R desktop/build/install/desktop/lib "$app/lib"
@@ -22,5 +24,6 @@ exec "$base/runtime/bin/java" -cp "$base/lib/*" app.transfur.Desktop "$@"
 LAUNCH
 chmod +x "$app/TransFur"
 # Windows-mounted worktrees may not preserve Unix executable bits.
-tar -C "$stage" -czf "desktop/build/distributions/TransFur-$(uname -m).tar.gz" TransFur
-echo "Bundle: $app"
+archive="$out/TransFur-$(uname -m).tar.gz"
+tar -C "$stage" -czf "$archive" TransFur
+echo "Bundle: $archive"
