@@ -1,5 +1,22 @@
-pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
-dependencyResolutionManagement { repositories { mavenCentral(); google() } }
+pluginManagement {
+    repositories {
+        google()
+        if (System.getenv('GITHUB_ACTIONS') == 'true') {
+            maven { url = uri('https://maven-central.storage-download.googleapis.com/maven2/') }
+        }
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositories {
+        if (System.getenv('GITHUB_ACTIONS') == 'true') {
+            maven { url = uri('https://maven-central.storage-download.googleapis.com/maven2/') }
+        }
+        mavenCentral()
+        google()
+    }
+}
 rootProject.name = 'TransFur'
 include ':core', ':desktop'
 if (!providers.gradleProperty('desktopOnly').isPresent()) include ':android'

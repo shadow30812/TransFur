@@ -120,6 +120,15 @@ public class TransferTest {
                 (name,s,l)->{ if (s==l) Files.writeString(p,"winner"); }));
         assertEquals("winner",Files.readString(p));
     }
+    @Test public void emptyDirectoryAndFileConflicts() throws Exception {
+        directory(root,"one/two");
+        directory(root,"one/two");
+        assertTrue(Files.isDirectory(root.resolve("one/two")));
+        Path existing=Files.writeString(root.resolve("existing"),"important");
+        assertThrows(IOException.class,()->directory(root,"existing"));
+        assertThrows(IOException.class,()->directory(root,"existing/child"));
+        assertEquals("important",Files.readString(existing));
+    }
     @Test public void rejectTraversal() {
         for (String path : new String[]{"..","/abs","dir/../a","a//b","a/./b","a\\b","a\n",".transfur-x",""})
             assertThrows(IOException.class,()->safe(path));

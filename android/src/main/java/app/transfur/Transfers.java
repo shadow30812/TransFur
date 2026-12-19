@@ -101,16 +101,25 @@ public final class Transfers extends Service {
             String mode = job.getString("mode");
             boolean skipped=false;
             Path file = null;
+            if ("mkdirLocal".equals(mode)) {
+                Path root=getFilesDir().toPath().resolve("Inbox");
+                Files.createDirectories(root);
+                Transfer.directory(root,name);
+            }
             if ("send".equals(mode)) file = stage(job);
             if ("syncPush".equals(mode)) file=sync.resolve(name);
             if (paused) break;
             status("Connecting · "+name);
-            try (var socket = Routes.connect(this,prefs,key)) {
+            if (!"mkdirLocal".equals(mode)) try (var socket = Routes.connect(this,prefs,key)) {
                 active.add(socket);
                 if (paused) break;
                 try (Link l = new Link(socket)) {
                     l.login(key[2],mode);
-                    if ("send".equals(mode) || "syncPush".equals(mode)) {
+                    if("mkdir".equals(mode)) {
+                        l.out.writeUTF(name);
+                        l.out.flush();
+                        if(!l.in.readBoolean()) throw new IOException("Folder declined");
+                    } else if ("send".equals(mode) || "syncPush".equals(mode)) {
                         l.send(file,name,meter::progress);
                     } else {
                         l.out.writeUTF(name);

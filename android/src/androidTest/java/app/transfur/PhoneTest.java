@@ -64,6 +64,26 @@ public class PhoneTest {
         }
     }
 
+    @Test public void exportKeepsSourceAndDoesNotOverwrite() throws Exception {
+        var context=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        Path root=Files.createTempDirectory(context.getCacheDir().toPath(),"export");
+        String folder=java.util.UUID.randomUUID().toString();
+        Transfer.directory(root,folder);
+        Path file=root.resolve(folder+"/sample.txt");
+        Files.write(file,new byte[]{42});
+        try(ActivityScenario<Phone> scenario=ActivityScenario.launch(Phone.class)) {
+            java.util.concurrent.atomic.AtomicReference<Phone> activity=new java.util.concurrent.atomic.AtomicReference<>();
+            scenario.onActivity(activity::set);
+            assertTrue(activity.get().export(root,file));
+            assertTrue(activity.get().export(root,file));
+            assertArrayEquals(new byte[]{42},Files.readAllBytes(file));
+            try(var cursor=context.getContentResolver().query(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                    new String[]{"_id"},"relative_path=?",new String[]{"Download/TransFur/"+folder+"/"},null)) {
+                assertNotNull(cursor);
+                assertEquals(2,cursor.getCount());
+            }
+        }
+    }
     @Test public void receiveOnAndroidFilesystem() throws Exception {
         Path inbox = Files.createTempDirectory(InstrumentationRegistry.getInstrumentation()
                 .getTargetContext().getCacheDir().toPath(),"receive");

@@ -18,7 +18,7 @@ public class CrashTest {
         try(DataInputStream input=new DataInputStream(Files.newInputStream(root.resolve("initial")))) {
             Transfer.receive(root,input,new DataOutputStream(OutputStream.nullOutputStream()),(n,s)->true,
                 (name,saved,size)->{
-                    if(saved==Transfer.BLOCK) {
+                    if(args.length==1 && saved==Transfer.BLOCK) {
                         Files.createFile(root.resolve("flushed"));
                         try { Thread.sleep(30000); } catch(InterruptedException e) { throw new InterruptedIOException(); }
                     }
@@ -55,6 +55,30 @@ public class CrashTest {
                 (n,s)->true,Transfer.SILENT);
         assertEquals(2,response.toByteArray()[1]);
         assertArrayEquals(source,Files.readAllBytes(root.resolve("photo")));
+    }
+    @Test(timeout=25000) public void partialWriteDueToFileSizeLimit() throws Exception {
+        Path root=temp.newFolder().toPath();
+        byte[] bytes=new byte[2*Transfer.BLOCK+7];
+        Arrays.fill(bytes,(byte)9);
+        TransferTest helper=new TransferTest();
+        Files.write(root.resolve("initial"),helper.packet("limited",bytes,0,bytes.length));
+        String cp=String.join(File.pathSeparator,System.getProperty("java.class.path"),
+                location(CrashTest.class),location(Transfer.class),location(Test.class));
+        // Only the child's individual files are capped. No changes to disk quotas or mounts.
+        Process child=new ProcessBuilder("/bin/bash","-c","trap '' XFSZ; ulimit -f 5120; exec \"$@\"",
+                "limited-writer",Path.of(System.getProperty("java.home"),"bin","java").toString(),
+                "-cp",cp,CrashTest.class.getName(),root.toString(),"limited")
+                .redirectError(root.resolve("error").toFile()).start();
+        try { assertTrue(child.waitFor(15,TimeUnit.SECONDS)); }
+        finally { if(child.isAlive()) child.destroyForcibly(); }
+        assertNotEquals(0,child.exitValue());
+        assertFalse(Files.exists(root.resolve("limited")));
+        ByteArrayOutputStream response=new ByteArrayOutputStream();
+        Transfer.receive(root,new DataInputStream(new ByteArrayInputStream(
+                helper.packet("limited",bytes,Transfer.BLOCK,bytes.length))),
+                new DataOutputStream(response),(n,s)->true,Transfer.SILENT);
+        assertEquals(6,response.toByteArray()[1]);
+        assertArrayEquals(bytes,Files.readAllBytes(root.resolve("limited")));
     }
     static String location(Class<?> c) throws Exception {
         return Path.of(c.getProtectionDomain().getCodeSource().getLocation().toURI()).toString();

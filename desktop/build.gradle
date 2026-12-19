@@ -7,3 +7,11 @@ dependencies {
 application { mainClass = 'app.transfur.Desktop' }
 dependencies { testImplementation 'junit:junit:4.13.2' }
 dependencies { implementation 'org.jmdns:jmdns:3.5.10' }
+
+test { exclude '**/LargeTransferTest.class' }
+tasks.register('largeTransferTest', Test) {
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    include '**/LargeTransferTest.class'
+    testLogging { events 'passed', 'failed' }
+}

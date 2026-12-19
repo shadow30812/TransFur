@@ -121,6 +121,11 @@ public final class Transfer {
         }
         return p;
     }
+    public static void directory(Path root,String name) throws IOException {
+        Path dir=destination(root,name);
+        try { Files.createDirectory(dir); } catch(FileAlreadyExistsException ignored) {}
+        require(Files.isDirectory(dir,NOFOLLOW_LINKS),"Folder conflicts with an existing file");
+    }
     static boolean matches(Path file, long size, byte[] expected, byte[] buf) throws IOException {
         if (!Files.isRegularFile(file, NOFOLLOW_LINKS) || Files.size(file) != size) return false;
         MessageDigest h = sha();

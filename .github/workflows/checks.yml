@@ -12,8 +12,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
       - name: Test storage and TLS, build both clients and check Android lint
-        run: xvfb-run -a ./gradlew :core:test :desktop:test :desktop:installDist :android:assembleDebug :android:assembleDebugAndroidTest :android:lintDebug
+        run: xvfb-run -a ./gradlew :core:test :desktop:test :desktop:largeTransferTest :desktop:installDist :android:assembleDebug :android:assembleDebugAndroidTest :android:lintDebug
   emulator:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -27,6 +28,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
       - name: Build disposable Android fixture
         run: ./gradlew :desktop:testClasses :desktop:installDist :android:assembleDebug :android:assembleDebugAndroidTest
       - name: Exercise both transfer directions on Android

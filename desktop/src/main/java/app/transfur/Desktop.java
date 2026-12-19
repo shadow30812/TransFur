@@ -91,7 +91,10 @@ public class Desktop {
                     throw new IOException("Select a real file or folder");
                 try (var paths = Files.walk(base)) {
                     for (Path path : (Iterable<Path>)paths::iterator) {
-                        if (!Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS) || path.startsWith(home)) continue;
+                        if (path.startsWith(home)) continue;
+                        if (Files.isDirectory(path,LinkOption.NOFOLLOW_LINKS)) {
+                            try (var contents=Files.list(path)) { if (contents.findAny().isPresent()) continue; }
+                        } else if (!Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS)) continue;
                         String key = Transfer.safe(base.getParent().relativize(path).toString());
                         if (host.offers.putIfAbsent(key,path)==null)
                             SwingUtilities.invokeLater(()->names.addElement(key));

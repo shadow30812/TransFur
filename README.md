@@ -35,7 +35,7 @@ TransFur checks a SHA-256 manifest for the source and saves incoming data in hid
 
 The receiver checks the whole file before publication. On Linux the inbox needs a filesystem with hard-link support. Android serializes no-replace moves inside private storage. Both clients skip symlinks and reject unsafe paths. Keep the inbox and private state under your own control.
 
-The protocol currently accepts up to 4 TiB per file and 100,000 entries per sync manifest. Empty directories, ownership and permissions do not transfer. Android stages outgoing documents in private storage, so allow room for a local copy. Exports need additional space. A temporary Android Share grant can expire before staging finishes. Reselect the original document if necessary.
+The protocol currently accepts up to 4 TiB per file and 100,000 entries per sync manifest. File and folder transfers retain empty directories. Sync tracks files only. Ownership and permissions do not transfer. Android stages outgoing documents in private storage, so allow room for a local copy. Exports need additional space. A temporary Android Share grant can expire before staging finishes. Reselect the original document if necessary.
 
 ## Build from source
 
@@ -54,10 +54,11 @@ Run `bash packaging/formats.sh appimage` with `APPIMAGETOOL` and `APPIMAGE_RUNTI
 
 ```sh
 ./gradlew :core:test :desktop:test :desktop:installDist :android:assembleDebug :android:assembleDebugAndroidTest :android:lintDebug
+./gradlew -PdesktopOnly :desktop:largeTransferTest
 bash packaging/test-emulator.sh emulator-5580
 ```
 
-Use only a disposable emulator for the second command. It installs debug packages, grants notification permission and runs a temporary loopback fixture. Set the serial to match the emulator. The tests use generated files and temporary directories. They check process termination between flush and acknowledgement, corrupt data, conflicts, traversal, revoked credentials, parallel downloads and encrypted round trips.
+The large-file test needs 6 GiB free in the temporary directory. Use only a disposable emulator for the last command. It installs debug packages, grants notification permission and runs a temporary loopback fixture. Set the serial to match the emulator. The tests use generated files and temporary directories. They check process termination between flush and acknowledgement, corrupt data, conflicts, traversal, revoked credentials, parallel downloads and encrypted round trips.
 
 Before publishing, verify physical Bluetooth, Wi-Fi Direct, tethering, screen locking, storage exhaustion and power interruption with disposable data on the target devices. A passing emulator run cannot establish hardware compatibility.
 

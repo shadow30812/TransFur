@@ -119,6 +119,13 @@ final class Host implements Closeable {
                     link.send(path,name,tracked);
                 }
             }
+            case "mkdir" -> {
+                String name=Transfer.safe(link.in.readUTF());
+                if(!approve.accept(name+"/",0)) throw new IOException("Folder declined");
+                Transfer.directory(inbox,name);
+                link.out.writeBoolean(true);
+                link.out.flush();
+            }
             case "send" -> Transfer.receive(inbox,link.in,link.out,approve,tracked,conflict);
             case "speed" -> {
                 int blocks=link.in.readInt();
@@ -137,7 +144,10 @@ final class Host implements Closeable {
             case "list" -> {
                 var snapshot = new TreeMap<>(offers);
                 link.out.writeInt(snapshot.size());
-                for (String key : snapshot.keySet()) link.out.writeUTF(key);
+                for (var entry:snapshot.entrySet()) {
+                    link.out.writeUTF(entry.getKey());
+                    link.out.writeBoolean(Files.isDirectory(entry.getValue(),LinkOption.NOFOLLOW_LINKS));
+                }
                 link.out.flush();
             }
             case "get" -> {

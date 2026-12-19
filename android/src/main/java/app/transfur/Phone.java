@@ -392,6 +392,7 @@ public class Phone extends Activity {
         Uri children=DocumentsContract.buildChildDocumentsUriUsingTree(tree,id);
         try (Cursor c=getContentResolver().query(children,new String[]{"document_id","_display_name","mime_type"},null,null,null)) {
             if(c==null) throw new IOException("Folder unavailable");
+            if(c.getCount()==0) jobs.put(job(prefix.substring(0,prefix.length()-1),null).put("mode","mkdir"));
             while(c.moveToNext()) {
                 String child=c.getString(0), path=prefix+leaf(c.getString(1));
                 if(DocumentsContract.Document.MIME_TYPE_DIR.equals(c.getString(2))) walk(tree,child,path+"/",jobs,depth+1);
@@ -463,14 +464,25 @@ public class Phone extends Activity {
                     int count=l.in.readInt();
                     if(count<1 || count>100000) throw new IOException("No available files or list too large");
                     String[] names=new String[count];
-                    for(int i=0;i<count;i++) names[i]=Transfer.safe(l.in.readUTF());
+                    boolean[] dirs=new boolean[count];
+                    for(int i=0;i<count;i++) {
+                        names[i]=Transfer.safe(l.in.readUTF());
+                        dirs[i]=l.in.readBoolean();
+                    }
                     boolean[] selected=new boolean[count];
                     runOnUiThread(()->new AlertDialog.Builder(this).setTitle("Shared files")
                         .setMultiChoiceItems(names,selected,(dialog,i,b)->selected[i]=b)
+                        .setNeutralButton("Receive all",(dialog,w)->{
+                            try {
+                                JSONArray jobs=new JSONArray();
+                                for(int i=0;i<count;i++) jobs.put(job(names[i],null).put("mode",dirs[i]?"mkdirLocal":"get"));
+                                confirm(jobs);
+                            } catch(Exception e) { message(e.toString()); }
+                        })
                         .setPositiveButton("Receive",(dialog,w)->{
                             try {
                                 JSONArray jobs=new JSONArray();
-                                for(int i=0;i<count;i++) if(selected[i]) jobs.put(job(names[i],null));
+                                for(int i=0;i<count;i++) if(selected[i]) jobs.put(job(names[i],null).put("mode",dirs[i]?"mkdirLocal":"get"));
                                 confirm(jobs);
                             } catch(Exception e) { message(e.toString()); }
                         }).setNegativeButton("Cancel",null).show());
@@ -523,14 +535,21 @@ public class Phone extends Activity {
                     .map(p->root.relativize(p).toString()).toArray(String[]::new);
                 if(names.length==0) { message("Inbox empty"); return; }
                 new AlertDialog.Builder(this).setTitle("Copy to Downloads")
-                    .setItems(names,(d,i)->new Thread(()->export(root.resolve(names[i]))).start()).show();
+                    .setItems(names,(d,i)->new Thread(()->export(root,root.resolve(names[i]))).start())
+                    .setPositiveButton("Copy all",(d,i)->new Thread(()->{
+                        for(String item:names) if(!export(root,root.resolve(item))) return;
+                        message("All copies verified");
+                    }).start()).setNegativeButton("Cancel",null).show();
             }
         } catch(Exception e) { message(e.toString()); }
     }
-    void export(Path file) {
+    boolean export(Path root,Path file) {
         try {
             ContentValues row=new ContentValues();
             row.put(MediaStore.MediaColumns.DISPLAY_NAME,file.getFileName().toString());
+            Path parent=root.relativize(file).getParent();
+            row.put(MediaStore.MediaColumns.RELATIVE_PATH,Environment.DIRECTORY_DOWNLOADS+"/TransFur/"+
+                    (parent==null?"":Transfer.safe(parent.toString())+"/"));
             row.put(MediaStore.MediaColumns.IS_PENDING,1);
             ContentResolver resolver=getContentResolver();
             Uri target=Objects.requireNonNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,row));
@@ -546,7 +565,8 @@ public class Phone extends Activity {
             row.clear();
             row.put(MediaStore.MediaColumns.IS_PENDING,0);
             if(resolver.update(target,row,null,null)!=1) throw new IOException("Export unavailable");
-            message("Verified copy saved in Downloads");
-        } catch(Exception e) { message("Inbox retained · "+e.getMessage()); }
+            message("Verified copy saved in Downloads/TransFur");
+            return true;
+        } catch(Exception e) { message("Inbox retained · "+e.getMessage()); return false; }
     }
 }

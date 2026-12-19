@@ -26,4 +26,4 @@ ports+=(49495)
 ports+=(49494)
 "${device[@]}" shell am instrument -w -e testPin "$pin" -e testKey "$key" -e testFolder "$prefix" \
   app.transfur.test/androidx.test.runner.AndroidJUnitRunner | tee "$dir/results"
-grep -q 'OK (4 tests)' "$dir/results"
+grep -q 'OK (5 tests)' "$dir/results"
