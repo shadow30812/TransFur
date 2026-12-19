@@ -1,0 +1,552 @@
+package app.transfur;
+
+import android.app.*;
+import android.graphics.Typeface;
+import android.content.*;
+import android.database.Cursor;
+import android.net.Uri;
+import android.net.nsd.*;
+import android.os.*;
+import android.provider.*;
+import android.view.*;
+import android.widget.*;
+import com.google.zxing.integration.android.IntentIntegrator;
+import java.io.*;
+import java.nio.file.*;
+import java.util.*;
+import org.json.*;
+
+public class Phone extends Activity {
+    android.net.wifi.p2p.WifiP2pManager.Channel directChannel;
+    SharedPreferences prefs;
+    LinearLayout page;
+    TextView status, device;
+    final LinearLayout[] sections=new LinearLayout[3];
+    final Button[] tabs=new Button[3];
+    ProgressBar meter;
+    int section;
+    android.net.ConnectivityManager.NetworkCallback network;
+    long lastSync;
+    @Override protected void onStart() {
+        super.onStart();
+        network=new android.net.ConnectivityManager.NetworkCallback() {
+            @Override public void onAvailable(android.net.Network net) {
+                runOnUiThread(()->page.postDelayed(()->{
+                    if(isDestroyed() || isFinishing() || !hasWindowFocus()) return;
+                    if(!Transfers.running && !prefs.getBoolean("paused",false) && prefs.contains("key")
+                        && !"[]".equals(prefs.getString("queue","[]")) && !prefs.contains("conflictName")
+                        && prefs.getBoolean("interrupted",false)) resumeQueue();
+                    if(prefs.getBoolean("auto",false) && SystemClock.elapsedRealtime()-lastSync>5000) sync(true);
+                },1200));
+            }
+        };
+        getSystemService(android.net.ConnectivityManager.class).registerDefaultNetworkCallback(network);
+    }
+    @Override protected void onStop() {
+        getSystemService(android.net.ConnectivityManager.class).unregisterNetworkCallback(network);
+        super.onStop();
+    }
+    boolean dark;
+    int ink,accent;
+    void section(int index) {
+        section=index;
+        for(int i=0;i<3;i++) {
+            sections[i].setVisibility(i==index?View.VISIBLE:View.GONE);
+            tabs[i].setTextColor(i==index?accent:ink);
+            tabs[i].setTypeface(null,i==index?Typeface.BOLD:Typeface.NORMAL);
+            tabs[i].setBackgroundColor(i==index?(dark?0xff244449:0xffdcedea):0x00000000);
+        }
+    }
+    @Override public void onSaveInstanceState(Bundle state) {
+        state.putInt("section",section);
+        super.onSaveInstanceState(state);
+    }
+    final SharedPreferences.OnSharedPreferenceChangeListener listener = (p,k)->refresh();
+    int dp(int n) { return Math.round(n*getResources().getDisplayMetrics().density); }
+    TextView text(String label,int size) {
+        TextView t = new TextView(this);
+        t.setText(label);
+        t.setTextSize(size);
+        t.setTextColor(ink);
+        if(size>=20) t.setTypeface(null,Typeface.BOLD);
+        t.setPadding(0,dp(12),0,dp(12));
+        page.addView(t);
+        return t;
+    }
+    void action(String label,Runnable run) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setAllCaps(false);
+        b.setOnClickListener(v->run.run());
+        boolean main=label.equals("Send files") || label.equals("Scan PC code") || label.equals("Compare and sync");
+        b.setTextColor(main?0xffffffff:ink);
+        b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        b.setPadding(dp(18),dp(10),dp(18),dp(10));
+        android.graphics.drawable.GradientDrawable shape=new android.graphics.drawable.GradientDrawable();
+        shape.setColor(main?0xff12635b:(dark?0xff213c41:0xffffffff));
+        shape.setCornerRadius(dp(14));
+        b.setBackground(new android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x30878787),shape,null));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
+        lp.setMargins(0,dp(3),0,dp(3));
+        page.addView(b,lp);
+    }
+    void message(String s) { runOnUiThread(()->Toast.makeText(this,s,Toast.LENGTH_LONG).show()); }
+    void refresh() {
+        String[] key = prefs.getString("key","").split("[|]");
+        device.setText(key.length==3 ? "Paired PC  ·  "+(prefs.contains("bluetooth")?"Bluetooth":key[0]) : "Pair a PC to begin");
+        status.setText(prefs.getString("status","Ready"));
+        meter.setProgress(prefs.getInt("progress",0));
+    }
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        prefs=getSharedPreferences(Transfers.PREF,0);
+        if (getActionBar()!=null) getActionBar().hide();
+        dark=(getResources().getConfiguration().uiMode & 48)==32;
+        ink=dark?0xfff8efdc:0xff162f33;
+        accent=dark?0xff78daca:0xff12635b;
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(dark?0xff11292e:0xfff5f5ef);
+        page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(dp(24),dp(48),dp(24),dp(56));
+        scroll.addView(page);
+        setContentView(scroll);
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.transfur);
+        LinearLayout brand=new LinearLayout(this);
+        brand.setGravity(Gravity.CENTER_VERTICAL);
+        brand.addView(logo,dp(52),dp(52));
+        TextView title=new TextView(this);
+        title.setText("TransFur");
+        title.setTextSize(26);
+        title.setTypeface(null,Typeface.BOLD);
+        title.setTextColor(ink);
+        title.setPadding(dp(14),0,0,0);
+        brand.addView(title);
+        page.addView(brand);
+        device=text("",15);
+        LinearLayout strip=new LinearLayout(this);
+        page.addView(strip);
+        String[] labels={"Files","Devices","Sync"};
+        for(int i=0;i<3;i++) {
+            int index=i;
+            tabs[i]=new Button(this);
+            tabs[i].setText(labels[i]);
+            tabs[i].setAllCaps(false);
+            tabs[i].setPadding(0,0,0,0);
+            tabs[i].setOnClickListener(v->section(index));
+            strip.addView(tabs[i],new LinearLayout.LayoutParams(0,dp(46),1));
+            sections[i]=new LinearLayout(this);
+            sections[i].setOrientation(LinearLayout.VERTICAL);
+            page.addView(sections[i]);
+        }
+        section(state==null?(prefs.contains("key")?0:1):state.getInt("section"));
+        page=sections[1];
+        text("Connect to Linux",20);
+        action("Connection method",()->Routes.choose(this));
+        action("Scan PC code",()->new IntentIntegrator(this).setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
+            .setPrompt("Scan the TransFur code on your PC").initiateScan());
+        action("Find paired PC",this::discover);
+        if(state==null && prefs.contains("key") && !prefs.contains("bluetooth") &&
+                Intent.ACTION_MAIN.equals(getIntent().getAction())) page.postDelayed(this::discover,500);
+        action("Enter pairing details",this::manual);
+        action("Test connection speed",()->new Thread(()->{
+            String[] key=prefs.getString("key","").split("[|]");
+            if(key.length!=3) { message("Pair your PC first"); return; }
+            message("Testing upload and download");
+            try(var socket=Routes.connect(this,prefs,key); Link l=new Link(socket)) {
+                l.login(key[2],"speed");
+                double[] rates=l.measure(prefs.contains("bluetooth"));
+                runOnUiThread(()->new AlertDialog.Builder(this).setTitle("Network throughput")
+                    .setMessage(String.format(Locale.ROOT,"To PC    %.2f MB/s\nTo phone    %.2f MB/s\n\nFile verification and storage can lower transfer speeds.",rates[0],rates[1]))
+                    .setPositiveButton("Close",null).show());
+            } catch(Exception e) { message(e.toString()); }
+        }).start());
+        action("Parallel transfers",()->new AlertDialog.Builder(this).setTitle("Parallel files · next batch")
+            .setSingleChoiceItems(new String[]{"1 · sequential","2 · balanced","3","4"},prefs.getInt("parallel",2)-1,(d,i)->{
+                prefs.edit().putInt("parallel",i+1).apply(); d.dismiss();
+            }).show());
+        page=sections[0];
+        text("Local transfers",20);
+        action("Send files",()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true),10));
+        action("Send folder",()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),11));
+        action("Receive from PC",this::browse);
+        status=text("",15);
+        meter=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+        meter.setMax(1000);
+        meter.setProgressTintList(android.content.res.ColorStateList.valueOf(accent));
+        page.addView(meter,-1,dp(16));
+        action("Pause",()->Transfers.pause(prefs));
+        action("Resume",this::resumeQueue);
+        action("Clear pending queue",()->{
+            if (Transfers.running) { message("Pause first"); return; }
+            new AlertDialog.Builder(this).setTitle("Clear remaining jobs?")
+              .setMessage("Saved blocks and original files will stay on disk. Select the same files to resume later.")
+              .setNegativeButton("Cancel",null).setPositiveButton("Clear",(d,w)->
+                  prefs.edit().remove("conflictName").remove("conflictChoice").remove("applyAll").putString("queue","[]").putString("status","Queue cleared").apply()).show();
+        });
+        action("Inbox · save to Downloads",()->inbox("Inbox"));
+        page=sections[2];
+        text("Sync folder",20);
+        text("Only new files are copied. Conflicts stay on each device. Enable Folder sync on the PC first.",15);
+        action("Copy files into Sync",()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true),12));
+        action("View Sync · save to Downloads",()->inbox("Sync"));
+        action("Compare and sync",()->sync(false));
+        CheckBox auto=new CheckBox(this);
+        auto.setText("Sync on opening or reconnecting while the app is visible");
+        auto.setChecked(prefs.getBoolean("auto",false));
+        auto.setOnCheckedChangeListener((v,on)->prefs.edit().putBoolean("auto",on).apply());
+        page.addView(auto);
+        if (state==null && auto.isChecked() && Intent.ACTION_MAIN.equals(getIntent().getAction())) sync(true);
+        page=sections[0];
+        text("Clipboard",20);
+        action("Send clipboard text",()->clipboard(true));
+        action("Get shared PC text",()->clipboard(false));
+        action("Transfer history",()->{
+            ArrayAdapter<String> history=new ArrayAdapter<>(this,android.R.layout.simple_list_item_1,
+                prefs.getString("history","No transfers yet").split("\\n"));
+            EditText query=new EditText(this);
+            query.setHint("Search transfers");
+            query.addTextChangedListener(new android.text.TextWatcher() {
+                public void beforeTextChanged(CharSequence s,int start,int count,int after) {}
+                public void onTextChanged(CharSequence s,int start,int before,int count) { history.getFilter().filter(s); }
+                public void afterTextChanged(android.text.Editable e) {}
+            });
+            new AlertDialog.Builder(this).setCustomTitle(query).setAdapter(history,null)
+                .setPositiveButton("Close",null).show();
+        });
+        prefs.registerOnSharedPreferenceChangeListener(listener);
+        refresh();
+
+        if (state==null && (Intent.ACTION_SEND.equals(getIntent().getAction()) ||
+                Intent.ACTION_SEND_MULTIPLE.equals(getIntent().getAction()))) importFiles(getIntent(),false);
+    }
+    @Override protected void onDestroy() {
+        prefs.unregisterOnSharedPreferenceChangeListener(listener);
+        if(directChannel!=null) directChannel.close();
+        super.onDestroy();
+    }
+    void clipboard(boolean send) {
+        ClipboardManager clipboard=getSystemService(ClipboardManager.class);
+        ClipData current=send ? clipboard.getPrimaryClip() : null;
+        CharSequence text=current==null ? null : current.getItemAt(0).getText();
+        if (send && (text==null || text.length()>20000)) { message("Copy up to 20,000 characters first"); return; }
+        new Thread(()->{
+            try {
+                String[] key=prefs.getString("key","").split("[|]");
+                if(key.length!=3) throw new IOException("Pair your PC first");
+                try(var socket=Routes.connect(this,prefs,key); Link link=new Link(socket)) {
+                    link.login(key[2],send?"writeText":"readText");
+                    if (send) {
+                        link.out.writeUTF(text.toString());
+                        link.out.flush();
+                        if (link.in.readBoolean()) message("Text sent for approval");
+                    } else {
+                        String value=link.in.readUTF();
+                        if(value.isEmpty()) { message("Share a clipboard snapshot on the PC first"); return; }
+                        runOnUiThread(()->new AlertDialog.Builder(this).setTitle("Copy PC text?").setMessage(value)
+                            .setPositiveButton("Copy",(d,w)->clipboard.setPrimaryClip(ClipData.newPlainText("TransFur",value)))
+                            .setNegativeButton("Cancel",null).show());
+                    }
+                }
+            } catch(Exception e) { message(e.toString()); }
+        }).start();
+    }
+    void discover() {
+        String[] key=prefs.getString("key","").split("[|]");
+        if (key.length!=3) { message("Scan the PC code once before rediscovery"); return; }
+        NsdManager nsd=getSystemService(NsdManager.class);
+        NsdManager.DiscoveryListener scan=new NsdManager.DiscoveryListener() {
+            public void onDiscoveryStarted(String s) { message("Looking for the paired PC"); }
+            public void onDiscoveryStopped(String s) {}
+            public void onServiceLost(NsdServiceInfo info) {}
+            public void onStartDiscoveryFailed(String type,int code) { message("Use QR pairing instead"); }
+            public void onStopDiscoveryFailed(String type,int code) {}
+            public void onServiceFound(NsdServiceInfo info) {
+                if (!info.getServiceName().equals("TransFur "+key[1].substring(0,8))) return;
+                nsd.resolveService(info,new NsdManager.ResolveListener() {
+                    public void onResolveFailed(NsdServiceInfo i,int code) { message("Could not resolve PC"); }
+                    public void onServiceResolved(NsdServiceInfo i) {
+                        if (!(i.getHost() instanceof java.net.Inet4Address)) return;
+                        String ip=i.getHost().getHostAddress();
+                        new Thread(()->{
+                            try(var socket=Link.dial(ip,Link.PORT,key[1]); Link l=new Link(socket)) {
+                                l.login(key[2],"list");
+                                if (prefs.getString("key","").equals(String.join("|",key)))
+                                    prefs.edit().putString("key",ip+"|"+key[1]+"|"+key[2]).apply();
+                                message("Found PC · "+ip);
+                            } catch(Exception e) { message("Could not verify PC"); }
+                        }).start();
+                    }
+                });
+            }
+        };
+        nsd.discoverServices("_transfur._tcp.",NsdManager.PROTOCOL_DNS_SD,scan);
+        page.postDelayed(()->{ try { nsd.stopServiceDiscovery(scan); } catch(IllegalArgumentException ignored) {} },6000);
+    }
+    void manual() {
+        EditText value = new EditText(this);
+        value.setHint("IP|fingerprint|pairing key");
+        String[] prior=prefs.getString("key","").split("[|]");
+        if(prior.length==3) value.setText(prior[0]);
+        new AlertDialog.Builder(this).setTitle("Private pairing details").setView(value)
+            .setPositiveButton("Pair",(d,w)->pair(value.getText().toString())).setNegativeButton("Cancel",null).show();
+    }
+    void pair(String code) {
+        String[] prior=prefs.getString("key","").split("[|]");
+        if (code!=null && code.matches("[0-9.]{7,15}") && prior.length==3) {
+            prefs.edit().putString("key",code+"|"+prior[1]+"|"+prior[2]).apply();
+            return;
+        }
+        if (code==null || !code.matches("[0-9.]{7,15}[|][0-9a-f]{64}[|][0-9a-f]{64}")) {
+            message("Invalid pairing code"); return;
+        }
+        String[] old = prefs.getString("key","").split("[|]");
+        if (Transfers.running || (old.length==3 && !code.contains("|"+old[1]+"|")
+                && !prefs.getString("queue","[]").equals("[]"))) {
+            message("Finish your current queue before changing PCs"); return;
+        }
+        String[] candidate=code.split("[|]");
+        new Thread(()->{
+            try(var socket=Routes.connect(this,prefs,candidate); Link link=new Link(socket)) {
+                link.login(candidate[2],"pair");
+                link.out.writeUTF(Build.MODEL);
+                link.out.flush();
+                String token=link.in.readUTF();
+                if(!token.matches("[a-f0-9]{64}")) throw new IOException("Invalid device key");
+                runOnUiThread(()->{
+                    if(Transfers.running || (!prefs.getString("queue","[]").equals("[]") &&
+                        !prefs.getString("key","").contains("|"+candidate[1]+"|"))) {
+                        message("Current queue belongs to a different PC"); return;
+                    }
+                    var update=prefs.edit().putString("key",candidate[0]+"|"+candidate[1]+"|"+token);
+                    if (old.length!=3 || !old[1].equals(candidate[1])) update.putBoolean("auto",false);
+                    update.apply();
+                    section(0);
+                    message("Paired securely");
+                });
+            } catch(Exception e) { message("Pairing failed · reopen Pair phone on the PC and try again"); }
+        }).start();
+    }
+    @Override protected void onActivityResult(int req,int result,Intent data) {
+        super.onActivityResult(req,result,data);
+        if (result!=RESULT_OK || data==null) return;
+        if (req==12) {
+            new Thread(()->{
+                try {
+                    Path root=getFilesDir().toPath().resolve("Sync");
+                    Files.createDirectories(root);
+                    ClipData items=data.getClipData();
+                    for(int i=0;i<(items==null?1:items.getItemCount());i++) {
+                        Uri uri=items==null ? data.getData() : items.getItemAt(i).getUri();
+                        Path path=root.resolve(name(uri));
+                        Path tmp=Files.createTempFile(root,".transfur-import-",".tmp");
+                        try (InputStream in=Objects.requireNonNull(getContentResolver().openInputStream(uri));
+                             FileOutputStream out=new FileOutputStream(tmp.toFile())) {
+                            byte[] buf=new byte[65536];
+                            for(int n;(n=in.read(buf))!=-1;) out.write(buf,0,n);
+                            out.getFD().sync();
+                            Transfer.publish(tmp,path);
+                        } finally { Files.deleteIfExists(tmp); }
+                    }
+                    message("Added to Sync");
+                } catch(Exception e) { message("Copy stopped · "+e.getMessage()); }
+            }).start();
+        } else if (req==10) importFiles(data,true);
+        else if (req==11) {
+            Uri tree=data.getData();
+            new Thread(()->{
+                try {
+                    retain(tree);
+                    JSONArray jobs=new JSONArray();
+                    String id=DocumentsContract.getTreeDocumentId(tree);
+                    Uri doc=DocumentsContract.buildDocumentUriUsingTree(tree,id);
+                    walk(tree,id,name(doc)+"/",jobs,0);
+                    runOnUiThread(()->confirm(jobs));
+                } catch(Exception e) { message(e.toString()); }
+            }).start();
+        } else {
+            var scan=IntentIntegrator.parseActivityResult(req,result,data);
+            if(scan!=null) pair(scan.getContents());
+        }
+    }
+    void retain(Uri uri) {
+        try { getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION); }
+        catch(SecurityException ignored) { /* Share grants can be temporary. */ }
+    }
+    String name(Uri uri) throws IOException {
+        try (Cursor c=getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)) {
+            if(c==null || !c.moveToFirst()) throw new IOException("Cannot read document name");
+            return leaf(c.getString(0));
+        }
+    }
+    String leaf(String s) throws IOException {
+        if (s==null || s.contains("/")) throw new IOException("Invalid name");
+        return Transfer.safe(s);
+    }
+    void walk(Uri tree,String id,String prefix,JSONArray jobs,int depth) throws Exception {
+        if(depth>=64) throw new IOException("Folder too deep");
+        Uri children=DocumentsContract.buildChildDocumentsUriUsingTree(tree,id);
+        try (Cursor c=getContentResolver().query(children,new String[]{"document_id","_display_name","mime_type"},null,null,null)) {
+            if(c==null) throw new IOException("Folder unavailable");
+            while(c.moveToNext()) {
+                String child=c.getString(0), path=prefix+leaf(c.getString(1));
+                if(DocumentsContract.Document.MIME_TYPE_DIR.equals(c.getString(2))) walk(tree,child,path+"/",jobs,depth+1);
+                else jobs.put(job(path,DocumentsContract.buildDocumentUriUsingTree(tree,child)));
+            }
+        }
+    }
+    JSONObject job(String name,Uri uri) throws Exception {
+        return new JSONObject().put("mode",uri==null?"get":"send").put("name",Transfer.safe(name))
+           .put("id",UUID.randomUUID().toString()).put("uri",uri==null?"":uri.toString());
+    }
+    void importFiles(Intent data,boolean persist) {
+        try {
+            ArrayList<Uri> sources=new ArrayList<>();
+            if (data.getClipData()!=null) {
+                for(int i=0;i<data.getClipData().getItemCount();i++) sources.add(data.getClipData().getItemAt(i).getUri());
+            } else if(data.getData()!=null) sources.add(data.getData());
+            else if(Intent.ACTION_SEND_MULTIPLE.equals(data.getAction())) sources.addAll(data.getParcelableArrayListExtra(Intent.EXTRA_STREAM));
+            else sources.add(data.getParcelableExtra(Intent.EXTRA_STREAM));
+            JSONArray jobs=new JSONArray();
+            for(Uri uri:sources) {
+                if(uri==null || !"content".equals(uri.getScheme())) throw new IOException("Select a document");
+                if(persist) retain(uri);
+                jobs.put(job(name(uri),uri));
+            }
+            confirm(jobs);
+        } catch(Exception e) { message(e.toString()); }
+    }
+    void confirm(JSONArray jobs) {
+        if(jobs.length()==0) { message("No files selected"); return; }
+        StringBuilder list = new StringBuilder();
+        for(int i=0;i<Math.min(jobs.length(),10);i++) list.append(jobs.optJSONObject(i).optString("name")).append("\n");
+        new AlertDialog.Builder(this).setTitle("Transfer "+jobs.length()+" file(s)?").setMessage(list)
+            .setPositiveButton("Continue",(d,w)->{
+                if(!prefs.contains("key")) { message("Pair your PC first"); return; }
+                try {
+                    Transfers.append(prefs,jobs);
+                    if(!Transfers.running) resumeQueue(); else message("Added to the queue");
+                } catch(Exception e) { message(e.toString()); }
+            }).setNegativeButton("Cancel",null).show();
+    }
+    void resumeQueue() {
+        if(Transfers.running) { message("Transfer still active"); return; }
+        if("[]".equals(prefs.getString("queue","[]"))) { message("Queue empty"); return; }
+        if(prefs.contains("conflictName")) {
+            CheckBox remember=new CheckBox(this);
+            remember.setText("Apply to all conflicts in this queue");
+            new AlertDialog.Builder(this).setTitle("Already in inbox · "+prefs.getString("conflictName",""))
+                .setView(remember).setItems(new String[]{"Keep both","Skip","Back up and replace"},(d,i)->{
+                    String choice=new String[]{"KEEP_BOTH","SKIP","BACKUP"}[i];
+                    prefs.edit().putString("choiceName",prefs.getString("conflictName","")).putString("conflictChoice",choice).putBoolean("applyAll",remember.isChecked())
+                        .remove("conflictName").apply();
+                    resumeQueue();
+                }).show();
+            return;
+        }
+        if (Build.VERSION.SDK_INT>=33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=android.content.pm.PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},30);
+        prefs.edit().putBoolean("paused",false).putBoolean("interrupted",false).apply();
+        startForegroundService(new Intent(this,Transfers.class));
+    }
+    void browse() {
+        new Thread(()->{
+            try {
+                String[] key=prefs.getString("key","").split("[|]");
+                if(key.length!=3) throw new IOException("Pair your PC first");
+                try(var socket=Routes.connect(this,prefs,key); Link l=new Link(socket)) {
+                    l.login(key[2],"list");
+                    int count=l.in.readInt();
+                    if(count<1 || count>100000) throw new IOException("No available files or list too large");
+                    String[] names=new String[count];
+                    for(int i=0;i<count;i++) names[i]=Transfer.safe(l.in.readUTF());
+                    boolean[] selected=new boolean[count];
+                    runOnUiThread(()->new AlertDialog.Builder(this).setTitle("Shared files")
+                        .setMultiChoiceItems(names,selected,(dialog,i,b)->selected[i]=b)
+                        .setPositiveButton("Receive",(dialog,w)->{
+                            try {
+                                JSONArray jobs=new JSONArray();
+                                for(int i=0;i<count;i++) if(selected[i]) jobs.put(job(names[i],null));
+                                confirm(jobs);
+                            } catch(Exception e) { message(e.toString()); }
+                        }).setNegativeButton("Cancel",null).show());
+                }
+            } catch(Exception e) { message(e.toString()); }
+        }).start();
+    }
+    void sync(boolean automatic) {
+        lastSync=SystemClock.elapsedRealtime();
+        if(Transfers.running || !"[]".equals(prefs.getString("queue","[]"))) {
+            if(!automatic) message("Resume or clear the current queue first");
+            return;
+        }
+        new Thread(()->{
+            try {
+                String[] key=prefs.getString("key","").split("[|]");
+                if(key.length!=3) throw new IOException("Pair your PC first");
+                Path root=getFilesDir().toPath().resolve("Sync");
+                Files.createDirectories(root);
+                Map<String,String> local=Sync.scan(root);
+                Sync diff;
+                try(var socket=Routes.connect(this,prefs,key); Link l=new Link(socket)) {
+                    l.login(key[2],"manifest");
+                    diff=new Sync(local,Sync.read(l.in));
+                }
+                JSONArray jobs=new JSONArray();
+                for(String s:diff.push) jobs.put(job(s,null).put("mode","syncPush"));
+                for(String s:diff.pull) jobs.put(job(s,null).put("mode","syncPull"));
+                String summary=diff.push.size()+" to PC · "+diff.pull.size()+" to phone · "+
+                    diff.conflicts.size()+" conflicts left untouched";
+                runOnUiThread(()->{
+                    if(isFinishing() || isDestroyed() || !String.join("|",key).equals(prefs.getString("key",""))) return;
+                    message(summary);
+                    if (jobs.length()==0) return;
+                    if(!automatic) confirm(jobs);
+                    else if(hasWindowFocus() && !Transfers.running && prefs.getBoolean("auto",false)
+                            && "[]".equals(prefs.getString("queue","[]"))
+                            && prefs.edit().putString("queue",jobs.toString()).commit()) resumeQueue();
+                });
+            } catch(Exception e) { if(!automatic) message("Enable Sync on the paired PC · "+e); }
+        }).start();
+    }
+    void inbox(String folder) {
+        Path root=getFilesDir().toPath().resolve(folder);
+        try {
+            Files.createDirectories(root);
+            try(var paths=Files.walk(root)) {
+                String[] names=paths.filter(p->Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS))
+                    .filter(p->!p.getFileName().toString().startsWith(".transfur-"))
+                    .map(p->root.relativize(p).toString()).toArray(String[]::new);
+                if(names.length==0) { message("Inbox empty"); return; }
+                new AlertDialog.Builder(this).setTitle("Copy to Downloads")
+                    .setItems(names,(d,i)->new Thread(()->export(root.resolve(names[i]))).start()).show();
+            }
+        } catch(Exception e) { message(e.toString()); }
+    }
+    void export(Path file) {
+        try {
+            ContentValues row=new ContentValues();
+            row.put(MediaStore.MediaColumns.DISPLAY_NAME,file.getFileName().toString());
+            row.put(MediaStore.MediaColumns.IS_PENDING,1);
+            ContentResolver resolver=getContentResolver();
+            Uri target=Objects.requireNonNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,row));
+            try(OutputStream out=Objects.requireNonNull(resolver.openOutputStream(target))) {
+                Files.copy(file,out);
+            }
+            var h=Transfer.sha();
+            try(InputStream in=Objects.requireNonNull(resolver.openInputStream(target))) {
+                byte[] b=new byte[65536];
+                for(int n;(n=in.read(b))!=-1;) h.update(b,0,n);
+            }
+            if(!Transfer.matches(file,Files.size(file),h.digest(),new byte[65536])) throw new IOException("Verification failed");
+            row.clear();
+            row.put(MediaStore.MediaColumns.IS_PENDING,0);
+            if(resolver.update(target,row,null,null)!=1) throw new IOException("Export unavailable");
+            message("Verified copy saved in Downloads");
+        } catch(Exception e) { message("Inbox retained · "+e.getMessage()); }
+    }
+}

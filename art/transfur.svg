@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <title>TransFur · sleeping courier</title>
+  <rect x="3" y="3" width="250" height="250" rx="60" fill="#162f33"/>
+  <path fill="#f47643" d="M48 138Q34 90 53 38L92 70Q105 67 117 70L151 41Q156 73 146 99Q154 113 183 130Q143 149 103 154Z"/>
+  <path fill="#a83d32" d="M53 56L77 80Q63 89 52 109Q48 81 53 56M126 75L144 57L139 88Z"/>
+  <path fill="#ffe6bd" d="M48 138Q52 103 86 100Q112 99 139 123L165 134L180 131Q117 181 48 138Z"/>
+  <path d="M93 114Q105 129 120 114" stroke="#162f33" stroke-width="6" stroke-linecap="round" fill="none"/>
+  <path fill="#162f33" d="M160 130Q166 121 176 124L187 130L171 139Q164 139 160 130Z"/>
+  <path fill="#f47643" d="M162 64C238 90 249 189 169 216C117 234 56 211 29 159L79 166C158 181 224 145 162 64Z"/>
+  <path fill="#ffe6bd" d="M29 159L93 168L81 176L111 191L92 193L114 218Q57 212 29 159Z"/>
+  <path fill="#162f33" d="M133 199Q200 193 199 136L187 144L193 110L218 133L206 132Q210 198 133 199Z"/>
+</svg>

@@ -1,5 +1,66 @@
+<img src="desktop/src/main/resources/transfur.png" alt="Sleeping fox with an arrow in its tail" width="104">
+
 # TransFur
 
-TransFur is a file transfer project for Android and Linux.
+Copy files and folders between Android and Linux over a local connection. The phone can send files or pick up files the PC has shared. Neither side needs an online account.
 
-Development has not started yet. There is no application to install.
+**Development build.** Keep your originals and test with disposable copies first. No binaries are published by this repository's test workflow.
+
+## Connect
+
+1. Put both devices on the same private IPv4 network. A phone hotspot, Ethernet to the same router or USB tethering also works when the devices can reach each other.
+2. Open TransFur on Linux. If prompted, select the address on that network. Permit inbound TCP 49494 only on the trusted interface. Guest networks may block connections between devices.
+3. Choose **Pair phone**. On Android, open **Devices → Scan PC code**. The code expires after two minutes, after one use or when you close the dialog. Keep it private.
+4. If the address changes, use **Find paired PC** or enter the new local IP under **Enter pairing details**. Initial manual pairing needs the full string in the desktop dialog. Discovery uses mDNS. The app verifies the saved certificate before sending a credential.
+5. To revoke a phone, use **Devices and clipboard → Paired phones** on Linux. Revocation interrupts active connections. Other paired phones can resume.
+
+For Bluetooth, pair in the system settings first. Enable **Accept paired Bluetooth connections** on Linux and select the paired computer under **Connection method** on Android. The optional Linux bridge needs BlueZ, Python 3, dbus-python and PyGObject. It carries the same TLS connection over RFCOMM. If no LAN is available, start Linux in loopback mode and choose Bluetooth on the phone before scanning.
+
+For Wi-Fi Direct, create a group under **Connection method**. Join the displayed network from Linux, then launch the desktop app on that address. Support depends on the wireless hardware and OS. Use the normal hotspot if group creation fails.
+
+## Transfer and recover
+
+- **Phone to PC.** Choose **Send files** or **Send folder**, or share from another Android app. Approve the incoming file on Linux. **Open inbox** opens `~/.transfur/Inbox`.
+- **PC to phone.** Drop files or folders into the desktop window. Every paired phone can read the displayed files until you stop sharing or exit. On Android, choose **Receive from PC**, select files, then confirm.
+- **Save to Downloads.** Incoming Android files stay in the app's private inbox. Export the files you want to keep outside the app. Android removes private files, sync data and recovery records if you uninstall or clear storage.
+- **Pause and resume.** Use Pause on either side. If you paused the PC, enable Resume there first. Use Resume on the phone to restart its saved queue. Network interruptions trigger bounded retries. After a PC restart, share the same source paths again.
+- **Conflicts.** Keep both copies, skip, or explicitly back up and replace. The last option moves the old file to a sibling named `Previous-…` after the new content passes verification. An identical file needs no second copy.
+- **Folder sync.** The PC must enable its dedicated Sync folder. Add files to Sync on Android, then compare the two folders. Sync copies missing items both ways and leaves conflicting contents alone. Deleting on one side can cause a file to return from the other side. Automatic sync is off by default and runs while the app is visible.
+- **Clipboard.** Share a text snapshot explicitly. The receiving user decides whether to copy it. Clear any shared desktop text when finished.
+- **Performance.** Run the Android connection test, adjust parallel files or set a per-connection speed limit on Linux. Bluetooth uses one file at a time. The network test excludes storage and verification.
+
+## What survives an interruption
+
+TransFur checks a SHA-256 manifest for the source and saves incoming data in hidden partial files. It verifies each 4 MiB block, flushes the file and only then acknowledges progress. Up to four blocks can be in flight. On retry the receiver hashes saved ranges and requests missing or damaged blocks. An interrupted block may travel again. A different source manifest starts a separate partial file.
+
+The receiver checks the whole file before publication. On Linux the inbox needs a filesystem with hard-link support. Android serializes no-replace moves inside private storage. Both clients skip symlinks and reject unsafe paths. Keep the inbox and private state under your own control.
+
+The protocol currently accepts up to 4 TiB per file and 100,000 entries per sync manifest. Empty directories, ownership and permissions do not transfer. Android stages outgoing documents in private storage, so allow room for a local copy. Exports need additional space. A temporary Android Share grant can expire before staging finishes. Reselect the original document if necessary.
+
+## Build from source
+
+Use a JDK 17 with `JAVA_HOME` set. The Android build needs SDK platform 35 and build tools 35.0.0. Set `ANDROID_HOME` to the SDK directory. Android 10 or newer is required.
+
+```sh
+./gradlew -PdesktopOnly :core:test :desktop:test :desktop:run
+./gradlew :android:assembleDebug :android:assembleDebugAndroidTest :android:lintDebug
+```
+
+The debug APK is in `android/build/outputs/apk/debug/`. For a portable Linux archive run `bash packaging/linux.sh`. The bundle includes a Java runtime and uses the host display libraries. Set `TRANSFUR_THEME=dark` or `light` to override GNOME's colour preference.
+
+Run `bash packaging/formats.sh appimage` with `APPIMAGETOOL` and `APPIMAGE_RUNTIME` set to verified local executables. Run `bash packaging/formats.sh flatpak` with the matching Freedesktop Platform installed. Set `FLATPAK_BRANCH` if needed. Flatpak limits share selection to Documents and Downloads and may lack the Bluetooth helper dependencies. Outputs go to `desktop/build/distributions/`.
+
+## Tests
+
+```sh
+./gradlew :core:test :desktop:test :desktop:installDist :android:assembleDebug :android:assembleDebugAndroidTest :android:lintDebug
+bash packaging/test-emulator.sh emulator-5580
+```
+
+Use only a disposable emulator for the second command. It installs debug packages, grants notification permission and runs a temporary loopback fixture. Set the serial to match the emulator. The tests use generated files and temporary directories. They check process termination between flush and acknowledgement, corrupt data, conflicts, traversal, revoked credentials, parallel downloads and encrypted round trips.
+
+Before publishing, verify physical Bluetooth, Wi-Fi Direct, tethering, screen locking, storage exhaustion and power interruption with disposable data on the target devices. A passing emulator run cannot establish hardware compatibility.
+
+## Licence
+
+[MIT](LICENSE). Third-party components retain their own licences.

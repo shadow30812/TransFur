@@ -1,0 +1,9 @@
+plugins { id 'application' }
+dependencies {
+    implementation project(':core')
+    implementation 'com.formdev:flatlaf:3.5.4'
+    implementation 'com.google.zxing:core:3.5.3'
+}
+application { mainClass = 'app.transfur.Desktop' }
+dependencies { testImplementation 'junit:junit:4.13.2' }
+dependencies { implementation 'org.jmdns:jmdns:3.5.10' }

@@ -1,0 +1,318 @@
+package app.transfur;
+
+import com.formdev.flatlaf.*;
+import com.google.zxing.*;
+import com.google.zxing.qrcode.QRCodeWriter;
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
+import java.awt.*;
+import java.awt.datatransfer.DataFlavor;
+import java.awt.image.BufferedImage;
+import java.io.*;
+import java.net.*;
+import java.nio.file.*;
+import java.nio.file.attribute.*;
+import java.util.*;
+import java.util.concurrent.FutureTask;
+
+public class Desktop {
+    final JFrame window = new JFrame("TransFur");
+    final DefaultListModel<String> names = new DefaultListModel<>();
+    final JLabel status = new JLabel("Ready");
+    final JProgressBar bar = new JProgressBar(0,1000);
+    final Path home;
+    Desktop(Path home) { this.home=home; }
+    final Image icon = new ImageIcon(Desktop.class.getResource("/transfur.png")).getImage();
+    Host host;
+    Process bluetooth;
+    void toggleBluetooth(JCheckBoxMenuItem item) {
+        if (!item.isSelected()) {
+            if(bluetooth!=null) bluetooth.destroy();
+            report("Bluetooth off");
+            return;
+        }
+        try {
+            String script;
+            try (InputStream stream=Desktop.class.getResourceAsStream("/bluetooth.py")) {
+                script=new String(stream.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
+            }
+            Process child=new ProcessBuilder("/usr/bin/python3","-I","-c",script,
+                host.listener.getInetAddress().getHostAddress(),String.valueOf(Link.PORT))
+                .redirectError(ProcessBuilder.Redirect.INHERIT).start();
+            bluetooth=child;
+            new Thread(()->{
+                try {
+                    if(child.inputReader().readLine()!=null) report("Bluetooth ready · pair in system settings");
+                    if(child.waitFor()!=0) report("Bluetooth unavailable · check BlueZ, python3-dbus and PyGObject");
+                } catch (Exception e) { report(e.getMessage()); }
+                SwingUtilities.invokeLater(()->{ if (bluetooth==child) item.setSelected(false); });
+            }).start();
+        } catch(Exception e) { item.setSelected(false); report(e.getMessage()); }
+    }
+
+    JButton button(String label, Runnable action) {
+        JButton b = new JButton(label);
+        b.addActionListener(e -> action.run());
+        return b;
+    }
+    void report(String text) { SwingUtilities.invokeLater(()->status.setText(text)); }
+    boolean approve(String name, long size) throws IOException {
+        FutureTask<Boolean> dialog = new FutureTask<>(()->JOptionPane.showConfirmDialog(window,
+            "Receive " + name + " (" + size + " bytes) into your inbox?",
+            "Incoming file",JOptionPane.YES_NO_OPTION)==JOptionPane.YES_OPTION);
+        SwingUtilities.invokeLater(dialog);
+        try { return dialog.get(); } catch (Exception e) { throw new IOException(e); }
+    }
+    Transfer.Conflict remembered;
+    Transfer.Conflict conflict(String name) throws IOException {
+        FutureTask<Transfer.Conflict> choice=new FutureTask<>(()->{
+            if (remembered!=null) return remembered;
+            JCheckBox apply=new JCheckBox("Apply to all conflicts this session");
+            int answer=JOptionPane.showOptionDialog(window,new Object[]{"Already in inbox: "+name,apply},
+                "Name conflict",JOptionPane.DEFAULT_OPTION,JOptionPane.QUESTION_MESSAGE,null,
+                new Object[]{"Keep both","Skip","Back up and replace"},"Keep both");
+            Transfer.Conflict result=switch(answer) {
+                case 0 -> Transfer.Conflict.KEEP_BOTH;
+                case 1 -> Transfer.Conflict.SKIP;
+                case 2 -> Transfer.Conflict.BACKUP;
+                default -> Transfer.Conflict.STOP;
+            };
+            if(apply.isSelected() && answer>=0) remembered=result;
+            return result;
+        });
+        SwingUtilities.invokeLater(choice);
+        try { return choice.get(); } catch(Exception e) { throw new IOException(e); }
+    }
+    void share(File[] files) {
+        new Thread(()->{
+            for (File f : files) try {
+                Path base = f.toPath().toAbsolutePath().normalize();
+                if (!base.toRealPath().equals(base) || base.getFileName()==null)
+                    throw new IOException("Select a real file or folder");
+                try (var paths = Files.walk(base)) {
+                    for (Path path : (Iterable<Path>)paths::iterator) {
+                        if (!Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS) || path.startsWith(home)) continue;
+                        String key = Transfer.safe(base.getParent().relativize(path).toString());
+                        if (host.offers.putIfAbsent(key,path)==null)
+                            SwingUtilities.invokeLater(()->names.addElement(key));
+                        else report("Already sharing a file named " + key);
+                    }
+                }
+            } catch (Exception e) { report(e.getMessage()); }
+        }).start();
+    }
+    void select() {
+        JFileChooser chooser = new JFileChooser();
+        chooser.setFileSelectionMode(JFileChooser.FILES_AND_DIRECTORIES);
+        chooser.setMultiSelectionEnabled(true);
+        if (chooser.showOpenDialog(window)==JFileChooser.APPROVE_OPTION) share(chooser.getSelectedFiles());
+    }
+    void pair() {
+        try {
+            String code = host.listener.getInetAddress().getHostAddress()+"|"+host.fingerprint+"|"+host.pairings.invite();
+            var matrix = new QRCodeWriter().encode(code,BarcodeFormat.QR_CODE,320,320);
+            BufferedImage qr = new BufferedImage(320,320,BufferedImage.TYPE_INT_RGB);
+            for (int x=0;x<320;x++) for(int y=0;y<320;y++) qr.setRGB(x,y,matrix.get(x,y)?0:0xffffff);
+            JTextField manual = new JTextField(code,25);
+            manual.setEditable(false);
+            JOptionPane.showMessageDialog(window,new Object[]{new JLabel(new ImageIcon(qr)),
+                "Scan once within 2 minutes. Closing this dialog expires the code.",manual},
+                "Pair a device",JOptionPane.PLAIN_MESSAGE);
+        } catch (Exception e) { report(e.getMessage()); }
+        finally { host.pairings.clearInvite(); }
+    }
+    void shareClipboard() {
+        try {
+            Object data = Toolkit.getDefaultToolkit().getSystemClipboard().getData(DataFlavor.stringFlavor);
+            String s = (String)data;
+            if (s.length()>20000) { report("Clipboard text too long"); return; }
+            if (JOptionPane.showConfirmDialog(window,"Share this clipboard snapshot with paired phones until cleared?",
+                    "Share text",JOptionPane.YES_NO_OPTION)==JOptionPane.YES_OPTION) {
+                host.clipboard=s;
+                report("Clipboard snapshot shared");
+            }
+        } catch(Exception e) { report("Copy text first"); }
+    }
+    void receiveClipboard(String value) {
+        SwingUtilities.invokeLater(()->{
+            JTextArea view = new JTextArea(value,6,32);
+            view.setEditable(false);
+            view.setLineWrap(true);
+            if (JOptionPane.showConfirmDialog(window,new JScrollPane(view),
+                    "Copy received text to clipboard?",JOptionPane.YES_NO_OPTION)==JOptionPane.YES_OPTION)
+                Toolkit.getDefaultToolkit().getSystemClipboard().setContents(
+                        new java.awt.datatransfer.StringSelection(value),null);
+        });
+    }
+    synchronized void record(String entry) {
+        try {
+            Files.writeString(home.resolve("history.log"),entry+"\n",StandardOpenOption.CREATE,
+                    StandardOpenOption.APPEND,LinkOption.NOFOLLOW_LINKS);
+        } catch(IOException e) { report("History unavailable · "+e.getMessage()); }
+    }
+    void history() {
+        Path path=home.resolve("history.log");
+        try {
+            var rows=Files.exists(path)?Files.readAllLines(path):new ArrayList<String>();
+            Collections.reverse(rows);
+            JTextArea text=new JTextArea(14,60);
+            text.setEditable(false);
+            JTextField query=new JTextField();
+            query.putClientProperty("JTextField.placeholderText","Search transfers");
+            Runnable filter=()->text.setText(rows.stream().filter(s->s.toLowerCase(Locale.ROOT)
+                .contains(query.getText().toLowerCase(Locale.ROOT))).collect(java.util.stream.Collectors.joining("\n")));
+            query.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+                public void changedUpdate(javax.swing.event.DocumentEvent e) { filter.run(); }
+                public void insertUpdate(javax.swing.event.DocumentEvent e) { filter.run(); }
+                public void removeUpdate(javax.swing.event.DocumentEvent e) { filter.run(); }
+            });
+            filter.run();
+            JOptionPane.showMessageDialog(window,new Object[]{query,new JScrollPane(text)},"Completed transfers",JOptionPane.PLAIN_MESSAGE);
+        } catch(IOException e) { report(e.getMessage()); }
+    }
+    void open(boolean preview) throws Exception {
+        if (!Files.exists(home, LinkOption.NOFOLLOW_LINKS))
+            Files.createDirectory(home, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+        if (!Files.isDirectory(home,LinkOption.NOFOLLOW_LINKS) ||
+            !Files.getPosixFilePermissions(home).equals(PosixFilePermissions.fromString("rwx------")))
+            throw new IOException("Expected a private directory (0700) at "+home);
+        ArrayList<InetAddress> ips = new ArrayList<>();
+        if (preview) ips.add(InetAddress.getLoopbackAddress());
+        else for (var net : Collections.list(NetworkInterface.getNetworkInterfaces()))
+            for (var ip : Collections.list(net.getInetAddresses()))
+                if (ip instanceof Inet4Address && ip.isSiteLocalAddress()) ips.add(ip);
+        if (ips.isEmpty()) ips.add(InetAddress.getByName("127.0.0.1"));
+        InetAddress address = ips.size()==1 ? ips.get(0) : (InetAddress)JOptionPane.showInputDialog(
+            window,"Choose your local interface","TransFur",JOptionPane.QUESTION_MESSAGE,null,ips.toArray(),ips.get(0));
+        if (address==null) return;
+        host = new Host(home,address,preview ? 0 : Link.PORT);
+        window.setIconImage(icon);
+        window.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        JPanel main = new JPanel(new BorderLayout(12,18));
+        main.setBorder(new EmptyBorder(22,24,22,24));
+        JPanel title = new JPanel(new BorderLayout(12,0));
+        title.add(new JLabel(new ImageIcon(icon.getScaledInstance(56,56,Image.SCALE_SMOOTH))),BorderLayout.WEST);
+        title.add(new JLabel("<html><h2>TransFur</h2>"+address.getHostAddress()+" · Local network</html>"));
+        title.add(button("Pair phone", this::pair),BorderLayout.EAST);
+        main.add(title,BorderLayout.NORTH);
+        JPanel files = new JPanel(new BorderLayout(0,10));
+        files.add(new JLabel("Shared with paired phones   ·   Drop files or folders here"),BorderLayout.NORTH);
+        JList<String> list = new JList<>(names);
+        list.setFixedCellHeight(32);
+        list.setTransferHandler(new TransferHandler() {
+            public boolean canImport(TransferSupport s) { return s.isDataFlavorSupported(DataFlavor.javaFileListFlavor); }
+            public boolean importData(TransferSupport s) {
+                try {
+                    var values = (java.util.List<?>)s.getTransferable().getTransferData(DataFlavor.javaFileListFlavor);
+                    share(values.toArray(File[]::new));
+                    return true;
+                } catch(Exception e) { report(e.getMessage()); return false; }
+            }
+        });
+        files.add(new JScrollPane(list));
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        actions.add(button("Share files",this::select));
+        actions.add(button("Stop sharing",()->{
+            for (String n : list.getSelectedValuesList()) { host.offers.remove(n); names.removeElement(n); }
+        }));
+        actions.add(button("Open inbox",()->{
+            try { new ProcessBuilder("xdg-open",host.inbox.toString()).start(); }
+            catch(IOException e) { report(host.inbox.toString()); }
+        }));
+        JButton pause = new JButton("Pause");
+        pause.addActionListener(e->{
+            if (host.paused) { host.paused=false; pause.setText("Pause"); report("Ready to resume"); }
+            else { host.pause(); pause.setText("Resume"); report("Paused · saved blocks kept"); }
+        });
+        actions.add(pause);
+        files.add(actions,BorderLayout.SOUTH);
+        main.add(files);
+        JPanel footer = new JPanel(new GridLayout(2,1,0,8));
+        footer.add(status);
+        footer.add(bar);
+        main.add(footer,BorderLayout.SOUTH);
+        JMenuBar menus = new JMenuBar();
+        JMenu options = new JMenu("Devices and clipboard");
+        JCheckBoxMenuItem bt = new JCheckBoxMenuItem("Accept paired Bluetooth connections");
+        bt.addActionListener(e->toggleBluetooth(bt));
+        options.add(bt);
+        options.add("Ask about name conflicts again").addActionListener(e->remembered=null);
+        options.add("Speed limit per connection").addActionListener(e->{
+            JSpinner mb = new JSpinner(new SpinnerNumberModel((int)(host.speedLimit/1000000),0,10000,1));
+            if (JOptionPane.showConfirmDialog(window,new Object[]{"MB/s for new transfers · 0 is unlimited",mb},
+                "Speed limit",JOptionPane.OK_CANCEL_OPTION)==JOptionPane.OK_OPTION)
+                host.speedLimit = ((Integer)mb.getValue())*1000000L;
+        });
+        options.add("Share clipboard snapshot").addActionListener(e->shareClipboard());
+        options.add("Clear shared text").addActionListener(e->{ host.clipboard=""; report("Shared text cleared"); });
+        options.add("Paired phones").addActionListener(e->{
+            var entries=host.pairings.snapshot();
+            if(entries.isEmpty()) { report("No paired phones"); return; }
+            Object name=JOptionPane.showInputDialog(window,"Select a phone to disconnect and forget",
+                "Paired phones",JOptionPane.PLAIN_MESSAGE,null,entries.values().toArray(),null);
+            if(name!=null) for (var entry:entries.entrySet()) if(entry.getValue().equals(name)) try {
+                host.revoke(entry.getKey());
+                pause.setText("Pause");
+                report("Device forgotten · other phones can resume");
+            } catch(IOException ex) { report(ex.getMessage()); }
+        });
+        options.add("Forget all phones").addActionListener(e->{
+            if (JOptionPane.showConfirmDialog(window,"Disconnect and revoke access for all phones?",
+                    "Forget devices",JOptionPane.YES_NO_OPTION)==JOptionPane.YES_OPTION) try {
+                host.revoke();
+                host.clipboard="";
+                pause.setText("Pause");
+                report("Access revoked · scan a new code to pair");
+            } catch(IOException ex) { report(ex.getMessage()); }
+        });
+        menus.add(options);
+        JMenu activity=new JMenu("Activity");
+        activity.add("Transfer history").addActionListener(e->history());
+        menus.add(activity);
+        JMenu sync = new JMenu("Folder sync");
+        JCheckBoxMenuItem enable = new JCheckBoxMenuItem("Share the Sync folder with paired phones");
+        enable.addActionListener(e->host.syncEnabled=enable.isSelected());
+        sync.add(enable);
+        sync.add("Open Sync folder").addActionListener(e->{
+            try { new ProcessBuilder("xdg-open",host.sync.toString()).start(); }
+            catch(IOException ex) { report(host.sync.toString()); }
+        });
+        menus.add(sync);
+        window.setJMenuBar(menus);
+        window.setContentPane(main);
+        window.setSize(720,520);
+        window.setLocationRelativeTo(null);
+        if (preview) { window.addNotify(); window.validate(); return; }
+        window.setVisible(true);
+        host.history=this::record;
+        host.conflict=this::conflict;
+        host.acceptText=this::receiveClipboard;
+        host.advertise(this::report);
+        host.start(this::approve,(name,saved,size)->SwingUtilities.invokeLater(()->{
+            bar.setValue(size==0 ? 1000 : (int)(1000.0*saved/size));
+            status.setText("Saved "+saved+" / "+size+" bytes · "+name);
+        }),this::report);
+        if (SystemTray.isSupported()) {
+            TrayIcon tray = new TrayIcon(icon,"TransFur");
+            tray.setImageAutoSize(true);
+            tray.addActionListener(e-> { window.setState(Frame.NORMAL); window.toFront(); });
+            try { SystemTray.getSystemTray().add(tray); } catch (AWTException ignored) {}
+        }
+    }
+    public static void main(String[] args) {
+        boolean dark="dark".equals(System.getenv("TRANSFUR_THEME"));
+        if (System.getenv("TRANSFUR_THEME")==null) try {
+            Process theme=new ProcessBuilder("gsettings","get","org.gnome.desktop.interface","color-scheme").start();
+            if(theme.waitFor(750,java.util.concurrent.TimeUnit.MILLISECONDS))
+                dark=theme.inputReader().lines().anyMatch(s->s.contains("prefer-dark"));
+            else theme.destroy();
+        } catch(Exception ignored) {}
+        if (dark) FlatDarkLaf.setup();
+        else FlatLightLaf.setup();
+        UIManager.put("Button.arc",16);
+        SwingUtilities.invokeLater(()->{
+            try { new Desktop(Path.of(System.getProperty("user.home"),".transfur")).open(false); }
+            catch(Exception e) { JOptionPane.showMessageDialog(null,e.toString(),"TransFur",JOptionPane.ERROR_MESSAGE); }
+        });
+    }
+}

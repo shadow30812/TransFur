@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=TransFur
+Comment=Copy files between Android and Linux
+Exec=TransFur
+Icon=app.transfur.TransFur
+Terminal=false
+Categories=Network;FileTransfer;
