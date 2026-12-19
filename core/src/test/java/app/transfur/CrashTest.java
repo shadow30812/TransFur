@@ -80,6 +80,24 @@ public class CrashTest {
         assertEquals(6,response.toByteArray()[1]);
         assertArrayEquals(bytes,Files.readAllBytes(root.resolve("limited")));
     }
+    @Test public void oversizedManifestRejectedOnSmallHeap() throws Exception {
+        Path root=temp.newFolder().toPath();
+        try (var out=new DataOutputStream(Files.newOutputStream(root.resolve("initial")))) {
+            out.writeUTF("oversized");
+            out.writeLong((long)Transfer.MAX_BLOCKS*Transfer.BLOCK);
+        }
+        String cp=String.join(File.pathSeparator,System.getProperty("java.class.path"),
+                location(CrashTest.class),location(Transfer.class),location(Test.class));
+        Process child=new ProcessBuilder(Path.of(System.getProperty("java.home"),"bin","java").toString(),
+                "-Xmx16m","-cp",cp,CrashTest.class.getName(),root.toString(),"small")
+                .redirectError(root.resolve("error").toFile()).start();
+        try { assertTrue(child.waitFor(15,TimeUnit.SECONDS)); }
+        finally { if(child.isAlive()) child.destroyForcibly(); }
+        String error=Files.readString(root.resolve("error"));
+        assertNotEquals(0,child.exitValue());
+        assertTrue(error,error.contains("IOException: File manifest too large"));
+        assertFalse(Files.exists(root.resolve("oversized")));
+    }
     static String location(Class<?> c) throws Exception {
         return Path.of(c.getProtectionDomain().getCodeSource().getLocation().toURI()).toString();
     }

@@ -8,6 +8,7 @@ application { mainClass = 'app.transfur.Desktop' }
 dependencies { testImplementation 'junit:junit:4.13.2' }
 dependencies { implementation 'org.jmdns:jmdns:3.5.10' }
 
+sourceSets.test.java.srcDir '../checks/src'
 test { exclude '**/LargeTransferTest.class' }
 tasks.register('largeTransferTest', Test) {
     testClassesDirs = sourceSets.test.output.classesDirs

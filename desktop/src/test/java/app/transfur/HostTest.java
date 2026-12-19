@@ -22,6 +22,10 @@ public class HostTest {
     }
     @After public void stop() throws Exception { if(server!=null) server.close(); }
     Link open() throws Exception { return new Link(Link.dial("127.0.0.1",port,server.fingerprint)); }
+    @Test(timeout=180000) public void transferMatrix() throws Exception {
+        TransferMatrix.cases().keySet().forEach(name -> server.offers.put(name,server.inbox.resolve(name)));
+        TransferMatrix.run(temp.newFolder().toPath(),port,server.fingerprint,token);
+    }
     @Test(timeout=30000) public void bothDirectionsAndReconnect() throws Exception {
         Path source = temp.newFile().toPath();
         byte[] bytes = new byte[Transfer.BLOCK*2+17];

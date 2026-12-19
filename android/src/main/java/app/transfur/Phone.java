@@ -91,6 +91,11 @@ public class Phone extends Activity {
         lp.setMargins(0,dp(3),0,dp(3));
         page.addView(b,lp);
     }
+    void showWhenAlive(Runnable action) {
+        runOnUiThread(()->{
+            if (!isFinishing() && !isDestroyed()) action.run();
+        });
+    }
     void message(String s) { runOnUiThread(()->Toast.makeText(this,s,Toast.LENGTH_LONG).show()); }
     void refresh() {
         String[] key = prefs.getString("key","").split("[|]");
@@ -158,7 +163,7 @@ public class Phone extends Activity {
             try(var socket=Routes.connect(this,prefs,key); Link l=new Link(socket)) {
                 l.login(key[2],"speed");
                 double[] rates=l.measure(prefs.contains("bluetooth"));
-                runOnUiThread(()->new AlertDialog.Builder(this).setTitle("Network throughput")
+                showWhenAlive(()->new AlertDialog.Builder(this).setTitle("Network throughput")
                     .setMessage(String.format(Locale.ROOT,"To PC    %.2f MB/s\nTo phone    %.2f MB/s\n\nFile verification and storage can lower transfer speeds.",rates[0],rates[1]))
                     .setPositiveButton("Close",null).show());
             } catch(Exception e) { message(e.toString()); }
@@ -247,7 +252,7 @@ public class Phone extends Activity {
                     } else {
                         String value=link.in.readUTF();
                         if(value.isEmpty()) { message("Share a clipboard snapshot on the PC first"); return; }
-                        runOnUiThread(()->new AlertDialog.Builder(this).setTitle("Copy PC text?").setMessage(value)
+                        showWhenAlive(()->new AlertDialog.Builder(this).setTitle("Copy PC text?").setMessage(value)
                             .setPositiveButton("Copy",(d,w)->clipboard.setPrimaryClip(ClipData.newPlainText("TransFur",value)))
                             .setNegativeButton("Cancel",null).show());
                     }
@@ -257,8 +262,9 @@ public class Phone extends Activity {
     }
     void discover() {
         String[] key=prefs.getString("key","").split("[|]");
-        if (key.length!=3) { message("Scan the PC code once before rediscovery"); return; }
+        if (key.length!=3 || key[1].length()<8) { message("Scan the PC code once before rediscovery"); return; }
         NsdManager nsd=getSystemService(NsdManager.class);
+        if(nsd==null) { message("Use QR pairing instead"); return; }
         NsdManager.DiscoveryListener scan=new NsdManager.DiscoveryListener() {
             public void onDiscoveryStarted(String s) { message("Looking for the paired PC"); }
             public void onDiscoveryStopped(String s) {}
@@ -267,7 +273,7 @@ public class Phone extends Activity {
             public void onStopDiscoveryFailed(String type,int code) {}
             public void onServiceFound(NsdServiceInfo info) {
                 if (!info.getServiceName().equals("TransFur "+key[1].substring(0,8))) return;
-                nsd.resolveService(info,new NsdManager.ResolveListener() {
+                try { nsd.resolveService(info,new NsdManager.ResolveListener() {
                     public void onResolveFailed(NsdServiceInfo i,int code) { message("Could not resolve PC"); }
                     public void onServiceResolved(NsdServiceInfo i) {
                         if (!(i.getHost() instanceof java.net.Inet4Address)) return;
@@ -281,11 +287,16 @@ public class Phone extends Activity {
                             } catch(Exception e) { message("Could not verify PC"); }
                         }).start();
                     }
-                });
+                }); } catch (SecurityException | IllegalArgumentException e) { message("Could not resolve PC"); }
             }
         };
-        nsd.discoverServices("_transfur._tcp.",NsdManager.PROTOCOL_DNS_SD,scan);
-        page.postDelayed(()->{ try { nsd.stopServiceDiscovery(scan); } catch(IllegalArgumentException ignored) {} },6000);
+        try {
+            nsd.discoverServices("_transfur._tcp.",NsdManager.PROTOCOL_DNS_SD,scan);
+            new Handler(Looper.getMainLooper()).postDelayed(()->{
+                try { nsd.stopServiceDiscovery(scan); }
+                catch(SecurityException | IllegalArgumentException ignored) {}
+            },6000);
+        } catch (SecurityException | IllegalArgumentException e) { message("Use QR pairing instead"); }
     }
     void manual() {
         EditText value = new EditText(this);
@@ -365,7 +376,7 @@ public class Phone extends Activity {
                     String id=DocumentsContract.getTreeDocumentId(tree);
                     Uri doc=DocumentsContract.buildDocumentUriUsingTree(tree,id);
                     walk(tree,id,name(doc)+"/",jobs,0);
-                    runOnUiThread(()->confirm(jobs));
+                    showWhenAlive(()->confirm(jobs));
                 } catch(Exception e) { message(e.toString()); }
             }).start();
         } else {
@@ -470,7 +481,7 @@ public class Phone extends Activity {
                         dirs[i]=l.in.readBoolean();
                     }
                     boolean[] selected=new boolean[count];
-                    runOnUiThread(()->new AlertDialog.Builder(this).setTitle("Shared files")
+                    showWhenAlive(()->new AlertDialog.Builder(this).setTitle("Shared files")
                         .setMultiChoiceItems(names,selected,(dialog,i,b)->selected[i]=b)
                         .setNeutralButton("Receive all",(dialog,w)->{
                             try {

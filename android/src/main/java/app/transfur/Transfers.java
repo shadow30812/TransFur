@@ -68,6 +68,9 @@ public final class Transfers extends Service {
     }
     void process() throws Exception {
         int parallel=prefs.contains("bluetooth")?1:Math.min(4,Math.max(1,prefs.getInt("parallel",2)));
+        // Leave room for the activity, TLS buffers and the service on small heaps.
+        int memorySlots=(int)Math.max(1,Runtime.getRuntime().maxMemory()/(16L*1024*1024));
+        parallel=Math.min(parallel,memorySlots);
         ExecutorService pool=Executors.newFixedThreadPool(parallel);
         try {
             while(!paused) {

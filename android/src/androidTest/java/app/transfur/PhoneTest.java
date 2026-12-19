@@ -42,9 +42,65 @@ public class PhoneTest {
 
     @Test public void launchAndRecreate() {
         try (ActivityScenario<Phone> scenario = ActivityScenario.launch(Phone.class)) {
+            Phone[] previous=new Phone[1];
+            scenario.onActivity(phone->{
+                previous[0]=phone;
+                // All 81 sequences of four taps across Files, Devices and Sync.
+                for (int sequence=0;sequence<81;sequence++) {
+                    int choices=sequence;
+                    for (int tap=0;tap<4;tap++,choices/=3) {
+                        int selected=choices%3;
+                        assertTrue(phone.tabs[selected].performClick());
+                        for (int i=0;i<3;i++)
+                            assertEquals(i==selected,phone.sections[i].getVisibility()==android.view.View.VISIBLE);
+                    }
+                }
+            });
             scenario.recreate();
-            scenario.onActivity(phone -> assertNotNull(phone.status));
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(()->
+                    previous[0].showWhenAlive(()->fail("A stale activity tried to open a dialog")));
+            scenario.onActivity(phone -> {
+                assertNotNull(phone.status);
+                assertEquals(2,phone.section);
+            });
         }
+    }
+
+    @Test public void scanButtonOpensCameraActivityAndReturns() {
+        var instrumentation = InstrumentationRegistry.getInstrumentation();
+        var context = instrumentation.getTargetContext();
+        instrumentation.getUiAutomation().grantRuntimePermission(
+                context.getPackageName(), android.Manifest.permission.CAMERA);
+        var monitor = instrumentation.addMonitor(
+                com.journeyapps.barcodescanner.CaptureActivity.class.getName(), null, false);
+        try (ActivityScenario<Phone> scenario = ActivityScenario.launch(Phone.class)) {
+            scenario.onActivity(phone -> {
+                phone.section(1);
+                var buttons = new java.util.ArrayList<android.view.View>();
+                phone.getWindow().getDecorView().findViewsWithText(
+                        buttons, "Scan PC code", android.view.View.FIND_VIEWS_WITH_TEXT);
+                assertEquals(1, buttons.size());
+                assertTrue(buttons.get(0).performClick());
+            });
+            var scanner = instrumentation.waitForMonitorWithTimeout(monitor, 10000);
+            assertNotNull("Scanner did not start", scanner);
+            instrumentation.waitForIdleSync();
+            instrumentation.runOnMainSync(() -> {
+                assertFalse(scanner.isFinishing());
+                scanner.finish();
+            });
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED);
+            scenario.onActivity(phone -> assertFalse(phone.isFinishing()));
+        } finally {
+            instrumentation.removeMonitor(monitor);
+        }
+    }
+
+    @Test public void transferMatrix() throws Exception {
+        var args=InstrumentationRegistry.getArguments();
+        Path root=InstrumentationRegistry.getInstrumentation().getTargetContext().getCacheDir().toPath();
+        TransferMatrix.run(Files.createTempDirectory(root,"matrix"),49495,
+                args.getString("testPin"),args.getString("testKey"));
     }
 
     // Supply an isolated PC fixture through adb reverse. Never use a real user's inbox.

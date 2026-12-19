@@ -39,7 +39,10 @@ public final class Transfer {
     }
     static int count(long size) throws IOException {
         require(size >= 0 && size <= (long) MAX_BLOCKS * BLOCK, "Size outside protocol limits");
-        return (int)((size + BLOCK - 1) / BLOCK);
+        int blocks=(int)((size + BLOCK - 1) / BLOCK);
+        // Budget up to 64 bytes per digest including array overhead, before accepting a file.
+        require(64L * blocks <= Runtime.getRuntime().maxMemory()/16, "File manifest too large for available memory");
+        return blocks;
     }
     static int length(int i, long size) {
         return (int)Math.min(BLOCK, size - (long)i * BLOCK);
@@ -130,7 +133,7 @@ public final class Transfer {
         if (!Files.isRegularFile(file, NOFOLLOW_LINKS) || Files.size(file) != size) return false;
         MessageDigest h = sha();
         try (InputStream stream = Files.newInputStream(file, NOFOLLOW_LINKS)) {
-            for (int n; (n = stream.read(buf)) != -1;) h.update(buf, 0, n);
+            for (int n; (n = stream.read(buf,0,Math.min(buf.length,65536))) != -1;) h.update(buf, 0, n);
         }
         return Arrays.equals(h.digest(), expected);
     }
@@ -166,8 +169,11 @@ public final class Transfer {
         out.writeBoolean(accepted);
         out.flush();
         require(accepted, "Declined");
-        byte[][] hashes = new byte[blocks][32];
-        for (byte[] h : hashes) in.readFully(h);
+        byte[][] hashes = new byte[blocks][];
+        for (int i=0;i<blocks;i++) {
+            hashes[i]=new byte[32];
+            in.readFully(hashes[i]);
+        }
         byte[] digest = new byte[32];
         in.readFully(digest);
         Path dest = destination(root, name);
