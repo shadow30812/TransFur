@@ -40,25 +40,31 @@ jobs:
           export ANDROID_USER_HOME="$RUNNER_TEMP/android-user"
           mkdir -p "$ANDROID_AVD_HOME" "$ANDROID_USER_HOME"
           sudo setfacl -m "u:$USER:rw" /dev/kvm
-          sdkmanager "system-images;android-$API;default;x86_64"
-          echo no | avdmanager create avd -n TransFurCI -k "system-images;android-$API;default;x86_64" -p "$ANDROID_AVD_HOME/TransFurCI.avd"
+          echo "Installing Android $API system image"
+          timeout 6m sdkmanager "system-images;android-$API;default;x86_64"
+          echo no | timeout 1m avdmanager create avd -n TransFurCI -k "system-images;android-$API;default;x86_64" -p "$ANDROID_AVD_HOME/TransFurCI.avd"
           test -s "$ANDROID_AVD_HOME/TransFurCI.avd/config.ini"
           if [[ ! -e "$ANDROID_AVD_HOME/TransFurCI.ini" ]]; then
             printf 'avd.ini.encoding=UTF-8\npath=%s/TransFurCI.avd\ntarget=android-%s\n' "$ANDROID_AVD_HOME" "$API" > "$ANDROID_AVD_HOME/TransFurCI.ini"
           fi
           emulator -list-avds | grep -Fx TransFurCI
+          echo "Booting Android $API"
           emulator -avd TransFurCI -no-window -no-audio -no-snapshot -read-only -gpu off -feature -Vulkan -no-boot-anim -port 5580 &
           emulator_pid=$!
           trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
           adb start-server
           for i in {1..90}; do
             kill -0 "$emulator_pid"
-            if adb -s emulator-5580 get-state 2>/dev/null | grep -q device; then break; fi
+            if timeout 5s adb -s emulator-5580 get-state 2>/dev/null | grep -q device; then break; fi
             sleep 2
           done
           for i in {1..120}; do
-            if [[ $(adb -s emulator-5580 shell getprop sys.boot_completed | tr -d '\r') == 1 ]]; then break; fi
+            if [[ $(timeout 5s adb -s emulator-5580 shell getprop sys.boot_completed | tr -d '\r') == 1 ]]; then break; fi
             sleep 2
           done
-          test "$(adb -s emulator-5580 shell getprop sys.boot_completed | tr -d '\r')" = 1
-          bash packaging/test-emulator.sh emulator-5580
+          test "$(timeout 5s adb -s emulator-5580 shell getprop sys.boot_completed | tr -d '\r')" = 1
+          echo "Running instrumentation on Android $API"
+          if ! timeout --kill-after=15s 6m bash packaging/test-emulator.sh emulator-5580; then
+            timeout 10s adb -s emulator-5580 logcat -d -s TestRunner AndroidRuntime | tail -150 || true
+            exit 1
+          fi
