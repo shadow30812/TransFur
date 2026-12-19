@@ -49,7 +49,13 @@ From the repository root, run one command after editing the code. You can build 
 
 Each run prints its output folder under `build/local-tests/`. Folder names include the Git revision, local time and a unique suffix. The `dirty` marker means the working tree had changes. Each folder contains a README, the licence and SHA-256 checksums. Run `sha256sum -c SHA256SUMS` inside that folder to check the files again.
 
-The script runs shared tests and the checks for your chosen platforms. Linux builds include the large-file test, which needs 6 GiB free in the temporary directory. Android builds run lint, build the test APK and verify the app signature. Run emulator tests separately using the instructions below. Rebuilding never installs or publishes the app.
+The script runs shared tests and the checks for your chosen platforms. Linux builds include the large-file test, which needs 6 GiB free in the temporary directory. Android builds run lint, build the test APK and verify the app signature. Run emulator tests separately using the instructions below. Rebuilding never publishes the app.
+
+### GNOME launcher
+
+To add TransFur to your application menu, install the launcher once with `bash packaging/launcher.sh install BUILD_DIRECTORY`. Replace `BUILD_DIRECTORY` with the folder printed by a successful Linux or full rebuild. This step requires `desktop-file-utils`.
+
+Future full and Linux rebuilds from this checkout update the launcher’s private AppImage copy after verification. Android-only builds leave it alone. If TransFur is running, quit and reopen it to use the update. You can remove old build folders without breaking the launcher.
 
 ### Build tools
 

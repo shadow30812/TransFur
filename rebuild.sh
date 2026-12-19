@@ -79,4 +79,7 @@ cp README.md LICENSE "$out/"
     sha256sum "${files[@]}" > SHA256SUMS
     sha256sum --check SHA256SUMS
 )
+if [[ $target != android ]]; then
+    bash packaging/launcher.sh update "$out"
+fi
 printf '\nBuild complete. Files saved in\n%s\n' "$out"
