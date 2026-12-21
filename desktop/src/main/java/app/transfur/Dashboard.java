@@ -9,7 +9,7 @@ import java.util.*;
 final class Dashboard extends JPanel {
     private final CardLayout layout=new CardLayout();
     private final JPanel pages=new JPanel(layout);
-    private final JPanel rail=new JPanel(new GridLayout(0,1,0,6));
+    private final JPanel rail=new JPanel(new GridLayout(0,1,0,4));
     private final ButtonGroup group=new ButtonGroup();
     private final JPanel transfers=new JPanel();
     private final Map<String,Row> rows=new LinkedHashMap<>();
@@ -73,7 +73,7 @@ final class Dashboard extends JPanel {
     private JToggleButton page(String label,JComponent content,Runnable enter) {
         JToggleButton nav=new JToggleButton(label);
         nav.setHorizontalAlignment(SwingConstants.LEFT);
-        nav.setMargin(new Insets(10,15,10,22));
+        nav.setMargin(new Insets(6,15,6,22));
         nav.putClientProperty("FlatLaf.style","selectedBackground: #17665f; selectedForeground: #ffffff");
         group.add(nav);
         rail.add(nav);

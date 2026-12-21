@@ -37,6 +37,7 @@ public class DesktopTest {
                 assertNotNull(pause);
                 Dashboard dashboard=(Dashboard)java.util.Arrays.stream(desktop.window.getContentPane().getComponents())
                     .filter(Dashboard.class::isInstance).findFirst().orElseThrow();
+                assertTrue("Help must be visible at default size",dashboard.helpButton.getVisibleRect().height>=dashboard.helpButton.getHeight());
                 boolean[] shown={false},opened={false};
                 var menu=desktop.trayMenu(()->shown[0]=true,pause,desktop.button("Inbox",()->opened[0]=true),dashboard);
                 java.util.Map<String,MenuItem> choices=new java.util.HashMap<>();
