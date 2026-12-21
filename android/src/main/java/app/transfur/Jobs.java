@@ -12,9 +12,10 @@ final class Jobs extends SQLiteOpenHelper {
         if(instance==null) instance=new Jobs(ctx.getApplicationContext());
         return instance;
     }
-    private Jobs(Context ctx) {
-        super(ctx,"transfers.db",null,1,db->{ throw new SQLiteException("Queue damaged. Original database retained."); });
-        legacy=ctx.getSharedPreferences(Transfers.PREF,0);
+    private Jobs(Context ctx) { this(ctx,"transfers.db",Transfers.PREF); }
+    Jobs(Context ctx,String database,String preferences) {
+        super(ctx,database,null,1,db->{ throw new SQLiteException("Queue damaged. Original database retained."); });
+        legacy=ctx.getSharedPreferences(preferences,0);
     }
     private final SharedPreferences legacy;
     public void onCreate(SQLiteDatabase db) {

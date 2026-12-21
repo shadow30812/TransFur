@@ -178,6 +178,22 @@ public class PhoneTest {
         assertSample(source);
     }
 
+    @Test public void migrateLegacyQueueOnlyOnce() throws Exception {
+        var context=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String name="migration-"+java.util.UUID.randomUUID();
+        var prefs=context.getSharedPreferences(name,0);
+        prefs.edit().putString("queue","[{id:'legacy',name:'file'}]").commit();
+        try {
+            try(Jobs jobs=new Jobs(context,name,name)) {
+                assertEquals("file",jobs.list(1).getJSONObject(0).getString("name"));
+                jobs.remove("legacy");
+            }
+            try(Jobs jobs=new Jobs(context,name,name)) { assertTrue(jobs.empty()); }
+        } finally {
+            context.deleteDatabase(name);
+            context.deleteSharedPreferences(name);
+        }
+    }
     @Test public void queueRollbackAndPrioritySurviveReopen() throws Exception {
         Jobs jobs=Jobs.of(InstrumentationRegistry.getInstrumentation().getTargetContext());
         jobs.clear();
