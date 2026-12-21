@@ -98,7 +98,7 @@ public class Phone extends Activity {
     void message(String s) { runOnUiThread(()->Toast.makeText(this,s,Toast.LENGTH_LONG).show()); }
     void refresh() {
         String[] key = prefs.getString("key","").split("[|]");
-        device.setText(key.length==3 ? "Paired PC  ·  "+(prefs.contains("bluetooth")?"Bluetooth":prefs.getBoolean("callback",false)?"PC connects · "+key[0]:key[0]) : "Pair a PC to begin");
+        device.setText(key.length==3 ? "Paired PC  ·  "+(prefs.contains("bluetooth")?"Bluetooth":prefs.getBoolean("directAuto",false)?"Wi-Fi Direct":Routes.pcConnects(prefs)?"PC connects · "+key[0]:key[0]) : "Pair a PC to begin");
         status.setText(prefs.getString("status","Ready"));
         meter.setProgress(prefs.getInt("progress",0));
     }
@@ -154,7 +154,7 @@ public class Phone extends Activity {
         action("Find paired PC",this::discover);
         action("Wi-Fi Direct · details or disconnect",()->Routes.manage(this));
         action("Show phone addresses",()->Routes.addresses(this));
-        if(state==null && prefs.contains("key") && !prefs.contains("bluetooth") && !prefs.getBoolean("callback",false) &&
+        if(state==null && prefs.contains("key") && !prefs.contains("bluetooth") && !Routes.pcConnects(prefs) &&
                 Intent.ACTION_MAIN.equals(getIntent().getAction())) page.postDelayed(this::discover,500);
         action("Enter pairing details",this::manual);
         action("Test connection speed",()->new Thread(()->{
@@ -273,7 +273,7 @@ public class Phone extends Activity {
     void discover() {
         String[] key=prefs.getString("key","").split("[|]");
         if (key.length!=3 || key[1].length()<8) { message("Scan the PC code once before rediscovery"); return; }
-        if (prefs.getBoolean("callback",false) && !prefs.contains("bluetooth")) {
+        if (Routes.pcConnects(prefs) && !prefs.contains("bluetooth")) {
             new Thread(()->{
                 try (var socket=Routes.connect(this,prefs,key); Link link=new Link(socket)) {
                     link.login(key[2],"list");
@@ -358,6 +358,7 @@ public class Phone extends Activity {
                     }
                     var update=prefs.edit().putString("key",candidate[0]+"|"+candidate[1]+"|"+token);
                     update.putBoolean("callback",callback);
+                    if (!callback) update.remove("directAuto");
                     if (callback) update.remove("bluetooth");
                     if (old.length!=3 || !old[1].equals(candidate[1])) update.putBoolean("auto",false);
                     update.apply();

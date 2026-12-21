@@ -21,7 +21,9 @@ Install the updated app on both devices. The PC starts the TCP connection. The p
 
 On Android, use **Devices → Connection method → Create a Wi-Fi Direct group**. If group creation fails, turn off the personal hotspot and leave Wi-Fi on. Switching Wi-Fi networks may interrupt internet access.
 
-On Linux, choose **Wi-Fi Direct**, select the group and enter the password and phone address displayed on Android. TransFur uses NetworkManager (`nmcli`) to create a temporary connection. For the first pairing, scan the PC code. If you already paired, select **PC connects to this phone** on Android. Without NetworkManager, join in system Wi-Fi settings and use **PC connects** above.
+On Linux, choose **Wi-Fi Direct**, select the group and enter the password shown on Android. Leave the phone address blank. TransFur creates a temporary connection through NetworkManager (`nmcli`) and reads the phone address from the network. If detection fails, enter the address shown on Android and try again.
+
+Creating a group selects **PC connects** automatically. Scan the PC code the first time you pair. If you already paired, you can start a transfer as soon as Linux joins the group. Without NetworkManager, join in system Wi-Fi settings and use **PC connects** above.
 
 Choose **Leave group** on Linux to remove the temporary profile and try to reconnect to the previous network. On Android, choose **Wi-Fi Direct · details or disconnect**, then **End group**. If Android kills the process, the group can outlive the app.
 

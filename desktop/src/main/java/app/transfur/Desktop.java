@@ -204,10 +204,10 @@ public class Desktop {
                     JComboBox<String> networks=new JComboBox<>(names);
                     networks.setEditable(true);
                     JPasswordField password=new JPasswordField(22);
-                    JTextField phone=new JTextField("192.168.49.1",18);
+                    JTextField phone=new JTextField(18);
                     Object[] fields={"On Android, open Devices → Connection method → Create a Wi-Fi Direct group.",
                         "Joining may interrupt internet access on this PC.","Phone network",networks,
-                        "Group password",password,"Phone address shown by Android",phone};
+                        "Group password",password,"Phone address (leave blank to detect automatically)",phone};
                     int result=JOptionPane.showConfirmDialog(window,fields,"Join Wi-Fi Direct",
                             JOptionPane.OK_CANCEL_OPTION,JOptionPane.PLAIN_MESSAGE);
                     if(result!=JOptionPane.OK_OPTION) {
@@ -215,7 +215,7 @@ public class Desktop {
                         report("Ready");
                         return;
                     }
-                    InetAddress target=phoneAddress(phone.getText().trim());
+                    InetAddress target=phone.getText().isBlank()?null:phoneAddress(phone.getText().trim());
                     char[] secret=password.getPassword();
                     password.setText("");
                     switchWifi(adapter,String.valueOf(networks.getSelectedItem()),secret,target);
@@ -242,20 +242,21 @@ public class Desktop {
                     wifi=adapter;
                     try {
                         InetAddress local=phoneAddress(adapter.join(ssid,secret));
-                        if(local.equals(target) || !Host.onNetwork(local,target))
+                        InetAddress owner=target==null?adapter.groupOwner():target;
+                        if(local.equals(owner) || !Host.onNetwork(local,owner))
                             throw new IOException("Check the phone address in the group dialog");
                         host.rebind(local);
-                        host.connectTo(target,Link.PHONE_PORT);
+                        host.connectTo(owner,Link.PHONE_PORT);
                     } catch(Exception failure) {
                         try { adapter.leave(); } catch(IOException cleanup) { failure.addSuppressed(cleanup); }
-                        wifi=null;
+                        if(!adapter.needsCleanup()) wifi=null;
                         throw failure;
                     }
                 } else {
                     host.connectTo(null,0);
                     try { adapter.leave(); }
                     finally {
-                        wifi=null;
+                        if(!adapter.needsCleanup()) wifi=null;
                         InetAddress address=NetworkInterface.getByInetAddress(previousAddress)!=null ?
                                 previousAddress : InetAddress.getByName("127.0.0.1");
                         host.rebind(address);

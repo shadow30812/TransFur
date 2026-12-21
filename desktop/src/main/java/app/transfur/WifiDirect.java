@@ -93,6 +93,20 @@ final class WifiDirect {
         } finally { Arrays.fill(password,'\0'); }
     }
 
+    synchronized boolean needsCleanup() { return created; }
+
+    synchronized java.net.InetAddress groupOwner() throws IOException {
+        if(!created || !id.equals(active())) throw new IOException("Wi-Fi connection changed");
+        // never-default can leave IP4.GATEWAY empty. Android runs DHCP on the group owner.
+        String options=commands.run(null,"-g","DHCP4.OPTION","device","show",device);
+        for(String field:options.split("[|,\\r\\n]")) {
+            String[] item=field.trim().split("\\s*=\\s*",2);
+            if(item.length==2 && item[0].equals("dhcp_server_identifier"))
+                return Desktop.phoneAddress(item[1]);
+        }
+        throw new IOException("Could not detect the phone address. Enter it in the Wi-Fi Direct dialog.");
+    }
+
     synchronized void leave() throws IOException {
         if(!created) return;
         String current=active();

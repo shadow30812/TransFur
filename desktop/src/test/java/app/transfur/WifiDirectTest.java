@@ -9,7 +9,8 @@ public class WifiDirectTest {
     static class Fake implements WifiDirect.Commands {
         final String original=UUID.randomUUID().toString();
         String active=original, created;
-        boolean fail;
+        boolean fail, failDelete;
+        String dhcp="address = 192.168.49.50 | dhcp_server_identifier = 192.168.49.1 | lease = 3600";
         List<String> calls=new ArrayList<>();
         public String run(char[] password,String... args) throws IOException {
             String line=String.join(" ",args);
@@ -18,6 +19,7 @@ public class WifiDirectTest {
             if(line.contains("DEVICE,TYPE")) return "eth0:ethernet\nwlan0:wifi\np2p-dev-wlan0:wifi-p2p";
             if(line.contains("SSID")) return "Home\nDIRECT-phone\nDIRECT-phone\nGuest\nDIRECT-abc";
             if(line.contains("GENERAL.CON-UUID")) return active;
+            if(line.contains("DHCP4.OPTION")) return dhcp;
             if(line.contains("IP4.ADDRESS")) return "192.168.49.50/24";
             if(line.startsWith("connection add")) {
                 assertTrue(line.contains("save no"));
@@ -29,6 +31,7 @@ public class WifiDirectTest {
                 active=created;
                 if(fail) throw new IOException("Connection failed");
             } else if(line.startsWith("connection delete")) {
+                if(failDelete) throw new IOException("Busy");
                 assertEquals("connection delete uuid "+created,line);
                 if(active.equals(created)) active="--";
             } else if(line.startsWith("connection up uuid "+original)) active=original;
@@ -52,6 +55,26 @@ public class WifiDirectTest {
             assertEquals(nm.original,nm.active);
             assertEquals(1,nm.calls.stream().filter(s->s.startsWith("connection delete")).count());
         }
+    }
+
+    @Test public void detectOnlyPrivateGroupOwnerAndRetryCleanup() throws Exception {
+        Fake nm=new Fake();
+        WifiDirect wifi=WifiDirect.adapter(nm);
+        wifi.join("DIRECT-test","secret12".toCharArray());
+        assertEquals("192.168.49.1",wifi.groupOwner().getHostAddress());
+        nm.dhcp="lease = 3600\ndhcp_server_identifier = 10.1.2.3";
+        assertEquals("10.1.2.3",wifi.groupOwner().getHostAddress());
+        for(String options:new String[]{"","dhcp_server_identifier = 8.8.8.8","routers = 10.0.0.1"}) {
+            nm.dhcp=options;
+            assertThrows(IOException.class,wifi::groupOwner);
+        }
+        nm.failDelete=true;
+        assertThrows(IOException.class,wifi::leave);
+        assertTrue(wifi.needsCleanup());
+        nm.failDelete=false;
+        wifi.leave();
+        assertFalse(wifi.needsCleanup());
+        assertEquals(nm.original,nm.active);
     }
 
     @Test public void leaveRespectsUserSwitchingNetworks() throws Exception {

@@ -107,6 +107,23 @@ public class PhoneTest {
     }
 
     // Supply an isolated PC fixture through adb reverse. Never use a real user's inbox.
+    @Test public void directModeEndsWithoutChangingSavedConnection() {
+        var context=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        var prefs=context.getSharedPreferences("isolated-direct",0);
+        for(boolean callback:new boolean[]{false,true}) {
+            prefs.edit().clear().putBoolean("callback",callback).putString("key","saved")
+                .putString("directGroup","DIRECT-test").putString("directInterface","missing-test")
+                .putBoolean("directAuto",true).apply();
+            assertTrue(Routes.pcConnects(prefs));
+            assertThrows(IOException.class,()->Routes.connect(context,prefs,new String[]{"127.0.0.1","invalid"}));
+            Routes.clearGroup(prefs);
+            assertEquals(callback,Routes.pcConnects(prefs));
+            assertFalse(prefs.contains("directInterface"));
+            assertFalse(prefs.contains("directGroup"));
+            assertEquals("saved",prefs.getString("key",""));
+        }
+    }
+
     @Test public void pcConnectsWithPinnedTls() throws Exception {
         var args=InstrumentationRegistry.getArguments();
         String pin=args.getString("testPin"), invite=args.getString("testInvite");

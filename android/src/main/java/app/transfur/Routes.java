@@ -17,16 +17,21 @@ import javax.net.ssl.SSLSocket;
 final class Routes {
     static final UUID SERVICE=UUID.fromString("cd354753-655f-40e4-a0dd-b2a3420d930a");
 
+    static boolean pcConnects(SharedPreferences prefs) {
+        return prefs.getBoolean("callback",false) || prefs.getBoolean("directAuto",false);
+    }
+
     static SSLSocket connect(Context ctx, SharedPreferences prefs, String[] key) throws Exception {
         String address=prefs.getString("bluetooth","");
         if (!address.isEmpty()) return bluetooth(ctx,address,key[1]);
-        if (!prefs.getBoolean("callback",false)) return Link.dial(key[0],Link.PORT,key[1]);
+        if (!pcConnects(prefs)) return Link.dial(key[0],Link.PORT,key[1]);
         // A new Direct group can assign a different PC address. Only listen
         // on the group interface. The pinned certificate still identifies the PC.
         String iface=prefs.getString("directInterface",null);
         if (prefs.contains("directGroup") && iface!=null) {
             InetAddress local=interfaceAddress(iface);
             if (local!=null) return Link.awaitPC(local,null,Link.PHONE_PORT,key[1],12000);
+            throw new IOException("Wi-Fi Direct disconnected. Check group details or choose another connection.");
         }
         return Link.awaitPC(key[0],key[1]);
     }
@@ -75,10 +80,10 @@ final class Routes {
         String[] options={"Wi-Fi, hotspot, Ethernet or USB network","Paired Bluetooth device","Create a Wi-Fi Direct group","PC connects to this phone"};
         new AlertDialog.Builder(phone).setTitle("Connection").setItems(options,(d,i)->{
             if (Transfers.running) { phone.message("Pause before changing connection"); return; }
-            if (i==0) { phone.prefs.edit().remove("bluetooth").remove("callback").apply(); return; }
+            if (i==0) { phone.prefs.edit().remove("bluetooth").remove("directAuto").remove("callback").apply(); return; }
             if (i==2) { direct(phone); return; }
             if (i==3) {
-                phone.prefs.edit().remove("bluetooth").putBoolean("callback",true).apply();
+                phone.prefs.edit().remove("bluetooth").remove("directAuto").putBoolean("callback",true).apply();
                 addresses(phone);
                 return;
             }
@@ -162,7 +167,7 @@ final class Routes {
                     return;
                 }
                 releaseChannel();
-                phone.prefs.edit().remove("directGroup").remove("directInterface").apply();
+                clearGroup(phone.prefs);
                 if(!create || phone.isDestroyed() || phone.isFinishing() || Transfers.running) {
                     channel.close();
                     if(!ending) phone.message("No active TransFur group");
@@ -183,7 +188,7 @@ final class Routes {
                                         return;
                                     }
                                     phone.prefs.edit().putString("directGroup",g.getNetworkName())
-                                        .putString("directInterface",g.getInterface())
+                                        .putString("directInterface",g.getInterface()).putBoolean("directAuto",true)
                                         .remove("bluetooth").apply();
                                     if(phone.isFinishing() && !Transfers.running) remove(phone,manager,channel);
                                     else {
@@ -200,6 +205,10 @@ final class Routes {
         } catch(SecurityException | IllegalArgumentException e) { if(!ending) phone.message("Check Wi-Fi Direct permissions"); }
     }
 
+    static void clearGroup(SharedPreferences prefs) {
+        prefs.edit().remove("directAuto").remove("directGroup").remove("directInterface").apply();
+    }
+
     private static boolean owned(Phone phone,WifiP2pGroup group) {
         return group.isGroupOwner() && group.getNetworkName()!=null && group.getInterface()!=null &&
                 group.getInterface().equals(phone.prefs.getString("directInterface",null)) &&
@@ -211,7 +220,7 @@ final class Routes {
         String address=local==null?"":"\nPhone address: "+local.getHostAddress();
         String info=group.getNetworkName()+"\nPassword: "+group.getPassphrase()+address+
                 "\n\nOn Linux, choose Wi-Fi Direct in TransFur and enter this password. Scan Pair phone for the first connection.";
-        phone.showWhenAlive(()->new AlertDialog.Builder(phone).setTitle("Join from Linux Wi-Fi settings")
+        phone.showWhenAlive(()->new AlertDialog.Builder(phone).setTitle("Join from Linux TransFur")
                 .setMessage(info).setPositiveButton("OK",null)
                 .setNegativeButton("End group",(d,i)->group(phone,false,true)).show());
     }
@@ -221,7 +230,7 @@ final class Routes {
         try {
             manager.removeGroup(channel,new WifiP2pManager.ActionListener() {
                 public void onSuccess() {
-                    phone.prefs.edit().remove("directGroup").remove("directInterface").apply();
+                    clearGroup(phone.prefs);
                     releaseChannel();
                     channel.close();
                     phone.message("Wi-Fi Direct disconnected");
