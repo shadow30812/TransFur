@@ -25,5 +25,5 @@ LAUNCH
 chmod +x "$app/TransFur"
 # Windows-mounted worktrees may not preserve Unix executable bits.
 archive="$out/TransFur-$(uname -m).tar.gz"
-tar -C "$stage" -czf "$archive" TransFur
+tar --sort=name --mtime="@${SOURCE_DATE_EPOCH:-0}" --owner=0 --group=0 --numeric-owner -C "$stage" -czf "$archive" TransFur
 echo "Bundle: $archive"

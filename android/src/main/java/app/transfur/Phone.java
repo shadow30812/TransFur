@@ -144,7 +144,7 @@ public class Phone extends Activity {
         brand.setGravity(Gravity.CENTER_VERTICAL);
         brand.addView(logo,dp(52),dp(52));
         TextView title=new TextView(this);
-        title.setText("TransFur");
+        title.setText("TransFur  "+BuildConfig.VERSION_NAME);
         title.setTextSize(26);
         title.setTypeface(null,Typeface.BOLD);
         title.setTextColor(ink);
@@ -227,6 +227,23 @@ public class Phone extends Activity {
         action("Pause",()->Transfers.pause(prefs));
         action("Resume",this::resumeQueue);
         action("Pending files · retry or remove",this::pending);
+        action("Saved partial files",()->{
+            StringBuilder report=new StringBuilder();
+            for(String folder:new String[]{"Inbox","Sync"}) {
+                Path root=getFilesDir().toPath().resolve(folder);
+                if(!Files.isDirectory(root)) continue;
+                try(var files=Files.newDirectoryStream(root,".transfur-*.part")) {
+                    for(Path file:files) {
+                        if(report.length()>8000) { report.append("…"); break; }
+                        report.append(folder).append(" · ").append(file.getFileName().toString(),10,18)
+                            .append(" · ").append(Files.size(file)).append(" bytes staged\n");
+                    }
+                } catch(Exception e) { report.append("Check folder access\n"); }
+            }
+            new AlertDialog.Builder(this).setTitle("Partial files").setMessage(report.length()==0?"No partial files":
+                report+"\nResume the queue or request the same file again. TransFur verifies each saved block.")
+                .setPositiveButton("Close",null).show();
+        });
         action("Clear pending queue",()->{
             if (Transfers.running) { message("Pause first"); return; }
             new AlertDialog.Builder(this).setTitle("Clear remaining jobs?")

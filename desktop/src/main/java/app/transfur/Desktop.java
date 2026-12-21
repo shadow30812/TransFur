@@ -50,6 +50,11 @@ public class Desktop {
         } catch(Exception e) { item.setSelected(false); report(e.getMessage()); }
     }
 
+    static ListCellRenderer<Object> plainRenderer() {
+        DefaultListCellRenderer renderer=new DefaultListCellRenderer();
+        renderer.putClientProperty("html.disable",true);
+        return renderer;
+    }
     JButton button(String label, Runnable action) {
         JButton b = new JButton(label);
         b.addActionListener(e -> action.run());
@@ -370,7 +375,7 @@ public class Desktop {
         JPanel title = new JPanel(new BorderLayout(12,0));
         title.add(new JLabel(new ImageIcon(icon.getScaledInstance(56,56,Image.SCALE_SMOOTH))),BorderLayout.WEST);
         JPanel identity=new JPanel(new GridLayout(2,1));
-        identity.add(new JLabel("<html><h2>TransFur</h2></html>"));
+        identity.add(new JLabel("<html><h2>TransFur  "+version()+"</h2></html>"));
         identity.add(networkLabel);
         updateNetworkLabel();
         title.add(identity);
@@ -383,6 +388,7 @@ public class Desktop {
         JPanel files = new JPanel(new BorderLayout(0,10));
         files.add(new JLabel("Shared with paired phones   ·   Drop files or folders here"),BorderLayout.NORTH);
         JList<String> list = new JList<>(names);
+        list.setCellRenderer(plainRenderer());
         list.setFixedCellHeight(32);
         list.setTransferHandler(new TransferHandler() {
             public boolean canImport(TransferSupport s) { return s.isDataFlavorSupported(DataFlavor.javaFileListFlavor); }
@@ -532,7 +538,16 @@ public class Desktop {
             } catch (AWTException ignored) {}
         }
     }
+    static String version() {
+        try(var in=Desktop.class.getResourceAsStream("/VERSION")) {
+            return in==null?"local":new String(in.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8).trim();
+        } catch(IOException e) { return "local"; }
+    }
     public static void main(String[] args) {
+        if(args.length==1 && args[0].equals("--version")) {
+            System.out.println("TransFur "+version());
+            return;
+        }
         Path home=Path.of(System.getProperty("user.home"),".transfur");
         if(args.length>0 && args[0].equals("--send")) {
             try {

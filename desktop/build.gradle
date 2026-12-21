@@ -16,3 +16,9 @@ tasks.register('largeTransferTest', Test) {
     include '**/LargeTransferTest.class'
     testLogging { events 'passed', 'failed' }
 }
+
+processResources { from(rootProject.file('VERSION')) }
+tasks.withType(AbstractArchiveTask).configureEach {
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}

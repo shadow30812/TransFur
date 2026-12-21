@@ -4,7 +4,16 @@
 
 Copy files and folders between Android and Linux over a local connection. The phone can send files or pick up files the PC has shared. Neither side needs an online account.
 
-**Development build.** Keep your originals and test with disposable copies first. No binaries are published by this repository's test workflow.
+**Version 1.0** supports Android 10 or newer and x86-64 Linux. Download the [signed release](https://github.com/shadow30812/TransFur/releases/tag/v1.0). Make the AppImage executable and open it, or extract the portable archive and launch TransFur. The Flatpak needs the Freedesktop 26.08 runtime. Use the AppImage or archive for NetworkManager and Bluetooth integration.
+
+The signed Android package `app.transfur.release` installs alongside development builds. Pair it separately. Export and verify your files before removing an older installation. Uninstalling erases its private inbox, Sync folder and unfinished transfers.
+
+Run these checks from the folder containing all four packages and both checksum files. Use the public key from a trusted checkout.
+
+```sh
+openssl pkeyutl -verify -rawin -pubin -inkey /path/to/TransFur/packaging/release.pub -in SHA256SUMS -sigfile SHA256SUMS.sig
+sha256sum -c SHA256SUMS
+```
 
 ## Connect
 
@@ -41,12 +50,24 @@ For Bluetooth, pair in the system settings first. Enable **Accept paired Bluetoo
 
 - **Phone to PC.** Choose **Send files** or **Send folder**, or share from another Android app. Approve the incoming file on Linux. **Open inbox** opens `~/.transfur/Inbox`.
 - **PC to phone.** Drop files or folders into the desktop window. Every paired phone can read the displayed files until you stop sharing or exit. On Android, choose **Receive from PC**, select files, then confirm.
-- **Save to Downloads.** Incoming Android files stay in the app's private inbox. Export the files you want to keep outside the app. Android removes private files, sync data and recovery records if you uninstall or clear storage.
+- **Destination copies.** Under **Files → Where to save received files**, pick a writable folder for additional verified copies. Copies use the file name without parent folders. Providers may rename duplicates or leave partial copies if interrupted. Incoming Android files stay in the app's private inbox. Export the files you want to keep outside the app. Android removes private files, sync data and recovery records if you uninstall or clear storage.
 - **Pause and resume.** Use Pause on either side. If you paused the PC, enable Resume there first. Use Resume on the phone to restart its saved queue. Network interruptions trigger bounded retries. After a PC restart, share the same source paths again.
 - **Conflicts.** Keep both copies, skip, or explicitly back up and replace. The last option moves the old file to a sibling named `Previous-…` after the new content passes verification. An identical file needs no second copy.
-- **Folder sync.** The PC must enable its dedicated Sync folder. Add files to Sync on Android, then compare the two folders. Sync copies missing items both ways and leaves conflicting contents alone. Deleting on one side can cause a file to return from the other side. Automatic sync is off by default and runs while the app is visible.
+- **Folder sync.** Under **Sync rules**, select both directions or one direction, a relative subfolder and optional suffixes to ignore. **Preview changes** lists up to 100 changes before you confirm. The PC must enable its dedicated Sync folder. Add files to Sync on Android, then compare the two folders. Sync copies missing items both ways and leaves conflicting contents alone. Deleting on one side can cause a file to return from the other side. Automatic sync is off by default and runs while the app is visible.
 - **Clipboard.** Share a text snapshot explicitly. The receiving user decides whether to copy it. Clear any shared desktop text when finished.
-- **Performance.** Run the Android connection test, adjust parallel files or set a per-connection speed limit on Linux. Bluetooth uses one file at a time. The network test excludes storage and verification.
+- **Performance.** Run the Android connection test, adjust parallel files or set a per-connection speed limit on Linux. Bluetooth uses one file at a time. The test shows encrypted network throughput and separate local write, read with SHA-256 and AES-GCM measurements. Desktop history reports actual transfer rates.
+
+### Browse a phone folder
+
+Choose **Let PC browse a folder** on Android and select a folder in the system picker. Linux can request items from that one list for two minutes. Confirm the selection on Android. No device can delete files through the browser. For large collections, select subfolders of up to 10,000 entries.
+
+### Scheduled backups
+
+Choose **Schedule folder backup** for each source folder, such as Camera. Android checks roughly every six hours while charging on unmetered Wi-Fi, subject to system scheduling. The PC certificate is pinned. An unmetered network can still be public. Scheduled jobs use the exclusion suffixes saved when you enrol the folder.
+
+Enable **Folder sync** on Linux. For unattended receipt, also enable **Accept new files in Sync/Backups** for this session. This allows any paired phone to add files there. Each backup must fit within half the available space for automatic acceptance. Other files require approval. All paired phones can read the shared Sync folder.
+
+The PC stores versions under `Sync/Backups`, grouped by folder, content hash and file name. Monitor space as versions accumulate. Manage backups on Android to see the last run or cancel a schedule. Regular sync skips pulling the backup archive.
 
 ## What survives an interruption
 
@@ -76,6 +97,10 @@ To add TransFur to your application menu, install the launcher once with `bash p
 
 Future full and Linux rebuilds from this checkout update the launcher’s private AppImage copy after verification. Android-only builds leave it alone. If TransFur is running, quit and reopen it to use the update. You can remove old build folders without breaking the launcher.
 
+To opt in to GNOME startup or Nautilus integration, run `bash packaging/gnome.sh autostart` or `bash packaging/gnome.sh nautilus` after installing the launcher. Nautilus exposes **Scripts → Send with TransFur**. The command `TransFur --send FILE...` also queues a local selection. Open the desktop app to approve sharing. On desktops with a tray, closing the window leaves the receiver running. Quit from the tray menu.
+
+On Android, add TransFur through the Quick Settings editor. Notifications provide Pause and Resume. Use **Devices → Background transfer settings** if Realme limits activity with the screen locked.
+
 ### Build tools
 
 The script checks your environment variables first. It also recognises a local tool directory at `~/.local/share/transfur-build/` or `$TRANSFUR_TOOLS`. The directory layout is `jdk/`, `sdk/`, `appimagetool` and `type2-runtime`. The Gradle wrapper downloads Gradle and dependencies on first use if needed.
@@ -101,7 +126,9 @@ bash packaging/test-emulator.sh emulator-5580
 
 The large-file test needs 6 GiB free in the temporary directory. Use only a disposable emulator for the last command. It installs debug packages, grants notification permission and runs a temporary loopback fixture. Set the serial to match the emulator. The tests use generated files and temporary directories. They check process termination between flush and acknowledgement, corrupt data, conflicts, traversal, revoked credentials, parallel downloads and encrypted round trips.
 
-Before publishing, verify physical Bluetooth, Wi-Fi Direct, tethering, screen locking, storage exhaustion and power interruption with disposable data on the target devices. A passing emulator run cannot establish hardware compatibility.
+Hardware behaviour varies. Test with disposable copies before relying on unattended backups. A process kill and a simulated full disk do not reproduce every power failure.
+
+Maintainers can run `bash packaging/release.sh` from a clean checkout after testing. Signing needs the private Android PKCS12 keystore, its password file and the Ed25519 release key in the owner-only signing directory. The script checks signatures and hashes locally. It does not publish. Never commit the private keys.
 
 ## Licence
 

@@ -32,6 +32,7 @@ final class Dashboard extends JPanel {
         page("Transfers",new JScrollPane(transfers),null);
         page("Devices",actions(options,0,5,6),null);
         JList<String> inbox=new JList<>(received);
+        inbox.setCellRenderer(Desktop.plainRenderer());
         inbox.setFixedCellHeight(30);
         JPanel browse=new JPanel(new BorderLayout());
         browse.add(new JScrollPane(inbox));
