@@ -22,6 +22,21 @@ public class HostTest {
     }
     @After public void stop() throws Exception { if(server!=null) server.close(); }
     Link open() throws Exception { return new Link(Link.dial("127.0.0.1",port,server.fingerprint)); }
+    @Test(timeout=30000) public void slowLocalRelayDoesNotExhaustReceiptTimeout() throws Exception {
+        // Simulate a bridge draining one block over four seconds. The receipt
+        // deadline is shorter, so the writer must not queue the entire block.
+        server.listener.setReceiveBufferSize(65536);
+        server.speedLimit=1024*1024;
+        byte[] data=new byte[Transfer.BLOCK+123];
+        new Random(9).nextBytes(data);
+        Path source=Files.write(temp.newFile().toPath(),data);
+        try (Link link=open()) {
+            link.login(token,"send");
+            link.socket.setSoTimeout(1800);
+            link.send(source,"slow",Transfer.SILENT);
+        }
+        assertEquals(-1,Files.mismatch(source,server.inbox.resolve("slow")));
+    }
     @Test(timeout=180000) public void transferMatrix() throws Exception {
         TransferMatrix.cases().keySet().forEach(name -> server.offers.put(name,server.inbox.resolve(name)));
         TransferMatrix.run(temp.newFolder().toPath(),port,server.fingerprint,token);

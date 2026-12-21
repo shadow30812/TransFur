@@ -48,6 +48,8 @@ def main(address, port):
             peer = socket.socket(fileno=fd.take())
             try:
                 server = socket.create_connection((address, port), timeout=8)
+                # Bound the pending TLS data while RFCOMM drains at radio speed.
+                server.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 65536)
                 server.settimeout(180)
                 peer.settimeout(180)
             except OSError:

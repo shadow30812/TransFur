@@ -40,6 +40,7 @@ final class Routes {
                     relay.close();
                     throw new IOException("Unexpected local connection");
                 }
+                relay.setReceiveBufferSize(65536);
                 pump(radio.getInputStream(),relay.getOutputStream(),radio,relay);
                 pump(relay.getInputStream(),radio.getOutputStream(),radio,relay);
                 return secure;

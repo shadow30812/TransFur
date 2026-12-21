@@ -22,6 +22,12 @@ public final class Link implements Closeable {
     public Link(SSLSocket socket,long bytesPerSecond) throws IOException {
         this.socket = socket;
         socket.setEnabledProtocols(new String[]{"TLSv1.3"});
+        // A local Bluetooth bridge can queue an entire block before the radio
+        // drains it. Keep writes under backpressure until the peer is nearly
+        // caught up, so the receipt timeout doesn't include minutes of queued data.
+        if (socket.getInetAddress().equals(socket.getLocalAddress())) {
+            socket.setSendBufferSize(65536);
+        }
         socket.setSoTimeout(120000);
         socket.setTcpNoDelay(true);
         socket.startHandshake();

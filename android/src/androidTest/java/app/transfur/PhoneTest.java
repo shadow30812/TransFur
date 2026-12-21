@@ -69,8 +69,11 @@ public class PhoneTest {
     @Test public void scanButtonOpensCameraActivityAndReturns() {
         var instrumentation = InstrumentationRegistry.getInstrumentation();
         var context = instrumentation.getTargetContext();
-        instrumentation.getUiAutomation().grantRuntimePermission(
-                context.getPackageName(), android.Manifest.permission.CAMERA);
+        if (context.checkSelfPermission(android.Manifest.permission.CAMERA)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            instrumentation.getUiAutomation().grantRuntimePermission(
+                    context.getPackageName(), android.Manifest.permission.CAMERA);
+        }
         var monitor = instrumentation.addMonitor(
                 com.journeyapps.barcodescanner.CaptureActivity.class.getName(), null, false);
         try (ActivityScenario<Phone> scenario = ActivityScenario.launch(Phone.class)) {
