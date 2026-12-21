@@ -18,6 +18,25 @@ public final class Sync {
         for (String name: remote.keySet()) if (!local.containsKey(name)) pull.add(name);
     }
 
+    public enum Direction { BOTH, TO_PC, TO_PHONE }
+
+    public void filter(String folder,Direction direction,String exclusions) throws IOException {
+        String prefix=folder.isEmpty()?"":Transfer.safe(folder)+"/";
+        java.util.function.Predicate<String> omit=name->!name.startsWith(prefix) || excluded(name,exclusions);
+        push.removeIf(omit);
+        pull.removeIf(omit);
+        conflicts.removeIf(omit);
+        if(direction==Direction.TO_PC) pull.clear();
+        if(direction==Direction.TO_PHONE) push.clear();
+    }
+    public static boolean excluded(String name,String suffixes) {
+        for(String token:suffixes.split(",")) {
+            String suffix=token.trim().toLowerCase(Locale.ROOT);
+            if(!suffix.isEmpty() && name.toLowerCase(Locale.ROOT).endsWith(suffix)) return true;
+        }
+        return false;
+    }
+
     public static Map<String,String> scan(Path root) throws IOException {
         Transfer.require(Files.isDirectory(root,NOFOLLOW_LINKS),"Sync folder unavailable");
         Map<String,String> files=new TreeMap<>();

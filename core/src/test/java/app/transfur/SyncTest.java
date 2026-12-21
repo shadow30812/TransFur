@@ -9,6 +9,16 @@ import static org.junit.Assert.*;
 
 public class SyncTest {
     @Rule public TemporaryFolder temp = new TemporaryFolder();
+    @Test public void independentFoldersAndDirectionalRules() throws Exception {
+        for(var direction:Sync.Direction.values()) {
+            Sync sync=new Sync(Map.of("Photos/a","a","Photos/tmp.TMP","tmp","Photos2/b","b"),
+                Map.of("Photos/c","c","Docs/x","x"));
+            sync.filter("Photos",direction,".tmp, .cache");
+            assertEquals(direction==Sync.Direction.TO_PHONE?List.of():List.of("Photos/a"),sync.push);
+            assertEquals(direction==Sync.Direction.TO_PC?List.of():List.of("Photos/c"),sync.pull);
+            assertThrows(IOException.class,()->sync.filter("../escape",direction,""));
+        }
+    }
     @Test public void copyOnlyReconciliation() throws Exception {
         Path pc=temp.newFolder().toPath(), phone=temp.newFolder().toPath();
         Files.writeString(pc.resolve("keep"),"one");

@@ -40,7 +40,7 @@ final class Dashboard extends JPanel {
             catch(Exception e) { app.report(app.host.inbox.toString()); }
         }),BorderLayout.SOUTH);
         page("Inbox",browse,this::refresh);
-        page("Folder sync",actions(sync,0,1),null);
+        page("Folder sync",actions(sync,0,1,2),null);
         page("Clipboard",actions(options,3,4),null);
         page("History",actions(activity,0),null);
         page("Settings",actions(options,1,2),null);

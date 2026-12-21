@@ -237,7 +237,16 @@ public class Phone extends Activity {
         action("Copy files into Sync",()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
             .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true),12));
         action("View Sync · save to Downloads",()->inbox("Sync"));
-        action("Compare and sync",()->sync(false));
+        action("Sync rules",this::rules);
+        action("Preview changes",()->sync(false));
+        action("Schedule folder backup",()->{
+            if(!prefs.contains("key")) { message("Pair a PC first"); return; }
+            new AlertDialog.Builder(this).setTitle("Back up a folder to PC Sync")
+                .setMessage("Select Camera or another local folder. Android checks about every six hours while charging on unmetered Wi-Fi. New versions are kept. Enable Sync and session backup acceptance on Linux. All paired phones can read PC Sync.")
+                .setPositiveButton("Choose folder",(d,w)->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),15))
+                .setNegativeButton("Cancel",null).show();
+        });
+        action("Manage backups",()->Backup.manage(this));
         CheckBox auto=new CheckBox(this);
         auto.setText("Sync on opening or reconnecting while the app is visible");
         auto.setChecked(prefs.getBoolean("auto",false));
@@ -409,6 +418,11 @@ public class Phone extends Activity {
     @Override protected void onActivityResult(int req,int result,Intent data) {
         super.onActivityResult(req,result,data);
         if (result!=RESULT_OK || data==null) return;
+        if(req==15) {
+            try { Backup.schedule(this,Objects.requireNonNull(data.getData())); }
+            catch(Exception e) { message("Cannot schedule backup · "+e.getMessage()); }
+            return;
+        }
         if(req==14) {
             try {
                 Uri folder=Objects.requireNonNull(data.getData());
@@ -614,6 +628,28 @@ public class Phone extends Activity {
             } catch(Exception e) { message(e.toString()); }
         }).start();
     }
+    void rules() {
+        LinearLayout form=new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        EditText folder=new EditText(this),exclude=new EditText(this);
+        folder.setHint("Sync subfolder · blank for all");
+        folder.setText(prefs.getString("scope",""));
+        exclude.setHint("Ignore suffixes · .tmp, .bak");
+        exclude.setText(prefs.getString("exclude",""));
+        Spinner direction=new Spinner(this);
+        direction.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,
+            new String[]{"Both ways","Phone to PC","PC to phone"}));
+        direction.setSelection(prefs.getInt("direction",0));
+        form.addView(folder); form.addView(exclude); form.addView(direction);
+        new AlertDialog.Builder(this).setTitle("Sync rules").setView(form).setPositiveButton("Save",(d,w)->{
+            try {
+                String scope=folder.getText().toString().trim();
+                if(!scope.isEmpty()) Transfer.safe(scope);
+                prefs.edit().putString("scope",scope).putString("exclude",exclude.getText().toString())
+                    .putInt("direction",direction.getSelectedItemPosition()).apply();
+            } catch(IOException e) { message("Use a relative folder name"); }
+        }).setNegativeButton("Cancel",null).show();
+    }
     void sync(boolean automatic) {
         lastSync=SystemClock.elapsedRealtime();
         if(Transfers.running || !Jobs.of(this).empty()) {
@@ -631,6 +667,9 @@ public class Phone extends Activity {
                 try(var socket=Routes.connect(this,prefs,key); Link l=new Link(socket)) {
                     l.login(key[2],"manifest");
                     diff=new Sync(local,Sync.read(l.in));
+                    // Scheduled version archives are not mirrored into a phone's normal Sync tree.
+                    diff.pull.removeIf(n->n.startsWith("Backups/"));
+                    diff.filter(prefs.getString("scope",""),Sync.Direction.values()[prefs.getInt("direction",0)],prefs.getString("exclude",""));
                 }
                 JSONArray jobs=new JSONArray();
                 for(String s:diff.push) jobs.put(job(s,null).put("mode","syncPush"));
@@ -641,7 +680,15 @@ public class Phone extends Activity {
                     if(isFinishing() || isDestroyed() || !String.join("|",key).equals(prefs.getString("key",""))) return;
                     message(summary);
                     if (jobs.length()==0) return;
-                    if(!automatic) confirm(jobs);
+                    if(!automatic) {
+                        StringBuilder preview=new StringBuilder(summary);
+                        for(int i=0;i<Math.min(jobs.length(),100);i++) {
+                            JSONObject entry=jobs.optJSONObject(i);
+                            preview.append("\n").append(entry.optString("mode").equals("syncPush")?"To PC · ":"To phone · ").append(entry.optString("name"));
+                        }
+                        new AlertDialog.Builder(this).setTitle("Preview · first 100 changes").setMessage(preview)
+                            .setPositiveButton("Continue",(d,w)->confirm(jobs)).setNegativeButton("Cancel",null).show();
+                    }
                     else if(hasWindowFocus() && !Transfers.running && prefs.getBoolean("auto",false)
                             && Jobs.of(this).empty()
                             ) try { if(Jobs.of(this).append(jobs,true)) resumeQueue(); }

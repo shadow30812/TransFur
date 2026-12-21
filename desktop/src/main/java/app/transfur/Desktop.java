@@ -468,6 +468,9 @@ public class Desktop {
             try { new ProcessBuilder("xdg-open",host.sync.toString()).start(); }
             catch(IOException ex) { report(host.sync.toString()); }
         });
+        JCheckBoxMenuItem backups=new JCheckBoxMenuItem("Accept new files in Sync/Backups from paired phones this session");
+        backups.addActionListener(e->host.acceptBackups=backups.isSelected());
+        sync.add(backups);
         menus.add(sync);
         Dashboard dashboard=new Dashboard(this,files,options,sync,activity);
         main.add(dashboard);

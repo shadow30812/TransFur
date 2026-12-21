@@ -26,6 +26,7 @@ final class Host implements Closeable {
     final Path inbox;
     final Path sync;
     volatile boolean syncEnabled;
+    volatile boolean acceptBackups;
     final Map<String,Path> offers = new ConcurrentSkipListMap<>();
     final Set<Socket> clients = ConcurrentHashMap.newKeySet();
     volatile Transfer.Resolve conflict=name->Transfer.Conflict.STOP;
@@ -224,7 +225,9 @@ final class Host implements Closeable {
             case "manifest", "syncPush", "syncPull" -> {
                 if (!syncEnabled) throw new IOException("Enable sync on the PC first");
                 if (action.equals("manifest")) Sync.write(Sync.scan(sync),link.out);
-                else if (action.equals("syncPush")) link.receive(sync,approve,tracked);
+                else if (action.equals("syncPush")) link.receive(sync,(name,size)->
+                    (acceptBackups && name.startsWith("Backups/") && size<=sync.toFile().getUsableSpace()/2)
+                    || approve.accept(name,size),tracked);
                 else {
                     String name = Transfer.safe(link.in.readUTF());
                     Path path = sync.resolve(name);
