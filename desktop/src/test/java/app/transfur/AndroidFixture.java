@@ -20,7 +20,8 @@ public class AndroidFixture {
             host.start((name,size)->(name.equals("sample") && size==Transfer.BLOCK+123)
                             || (cases.containsKey(name) && cases.get(name)==size),
                     Transfer.SILENT,System.err::println);
-            Files.writeString(Path.of(args[0]),host.fingerprint+" "+host.pairings.add("emulator")+" "+prefix+"\n",
+            if (args.length>1) host.connectTo(InetAddress.getByName("127.0.0.1"),Integer.parseInt(args[1]));
+            Files.writeString(Path.of(args[0]),host.fingerprint+" "+host.pairings.add("emulator")+" "+prefix+" "+host.pairings.invite()+"\n",
                     StandardOpenOption.CREATE_NEW);
             TimeUnit.MINUTES.sleep(12);
         }

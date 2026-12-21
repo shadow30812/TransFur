@@ -107,6 +107,38 @@ public class PhoneTest {
     }
 
     // Supply an isolated PC fixture through adb reverse. Never use a real user's inbox.
+    @Test public void pcConnectsWithPinnedTls() throws Exception {
+        var args=InstrumentationRegistry.getArguments();
+        String pin=args.getString("testPin"), invite=args.getString("testInvite");
+        assertNotNull(invite);
+        var context=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        var prefs=context.getSharedPreferences("isolated-callback",0);
+        assertTrue(prefs.edit().clear().commit());
+        try(ActivityScenario<Phone> scenario=ActivityScenario.launch(Phone.class)) {
+            scenario.onActivity(phone->{
+                phone.prefs=prefs;
+                phone.pair("127.0.0.1|"+pin+"|"+invite+"|callback");
+            });
+            for(int i=0;i<160 && !prefs.contains("key");i++) Thread.sleep(100);
+            scenario.onActivity(phone->phone.prefs=context.getSharedPreferences(Transfers.PREF,0));
+            assertTrue("PC initiated pairing failed",prefs.getBoolean("callback",false));
+        }
+        String[] pc=prefs.getString("key","").split("[|]");
+        assertEquals(3,pc.length);
+        String key=pc[2];
+        for (int n=0;n<2;n++) {
+            try (var socket=Routes.connect(context,prefs,pc); Link l=new Link(socket)) {
+                l.login(key,"get");
+                String name=args.getString("testFolder")+"/service.txt";
+                l.out.writeUTF(name);
+                l.out.flush();
+                Path dir=Files.createTempDirectory(context.getCacheDir().toPath(),"pc-connects");
+                Path copy=l.receive(dir,(p,size)->name.equals(p),Transfer.SILENT);
+                assertArrayEquals("verified service download".getBytes(),Files.readAllBytes(copy));
+            }
+        }
+    }
+
     @Test public void encryptedRoundTrip() throws Exception {
         var args=InstrumentationRegistry.getArguments();
         String pin=args.getString("testPin"), key=args.getString("testKey");

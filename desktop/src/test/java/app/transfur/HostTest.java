@@ -37,6 +37,56 @@ public class HostTest {
         }
         assertEquals(-1,Files.mismatch(source,server.inbox.resolve("slow")));
     }
+    @Test(timeout=15000) public void rebindRetainsTrustAndStopsOldListener() throws Exception {
+        String pin=server.fingerprint;
+        String invitation=server.pairings.invite();
+        server.rebind(InetAddress.getByName("127.0.0.2"));
+        assertThrows(IOException.class,()->open());
+        assertFalse(server.pairings.authenticate(invitation,"pair"));
+        try (Link l=new Link(Link.dial("127.0.0.2",port,pin))) {
+            l.login(token,"get");
+            assertThrows(IOException.class,()->server.rebind(InetAddress.getByName("127.0.0.1")));
+        }
+    }
+    @Test(timeout=30000) public void outboundPairTransferAndRevoke() throws Exception {
+        InetAddress local=InetAddress.getByName("127.0.0.1");
+        int port;
+        try (ServerSocket tempPort=new ServerSocket(0,1,local)) { port=tempPort.getLocalPort(); }
+        int callback=port;
+        String invite=server.pairings.invite();
+        server.connectTo(local,callback);
+        String paired;
+        try (Link link=new Link(Link.awaitPC(local,local,callback,server.fingerprint,6000))) {
+            link.login(invite,"pair");
+            link.out.writeUTF("Phone");
+            link.out.flush();
+            paired=link.in.readUTF();
+        }
+        Path file=Files.writeString(temp.newFile().toPath(),"verified callback");
+        try (Link link=new Link(Link.awaitPC(local,local,callback,server.fingerprint,6000))) {
+            link.login(paired,"send");
+            link.send(file,"outbound",Transfer.SILENT);
+        }
+        assertEquals(-1,Files.mismatch(file,server.inbox.resolve("outbound")));
+        server.offers.put("return",file.toRealPath());
+        try (Link link=new Link(Link.awaitPC(local,local,callback,server.fingerprint,6000))) {
+            link.login(paired,"get");
+            link.out.writeUTF("return");
+            link.out.flush();
+            Path copy=link.receive(temp.newFolder().toPath(),(n,s)->true,Transfer.SILENT);
+            assertEquals(-1,Files.mismatch(file,copy));
+        }
+        try (SSLSocket bad=Link.awaitPC(local,local,callback,"wrong",6000)) {
+            assertThrows(SSLHandshakeException.class,()->new Link(bad));
+        }
+        server.revoke();
+        try (Link link=new Link(Link.awaitPC(local,local,callback,server.fingerprint,6000))) {
+            assertThrows(IOException.class,()->link.login(paired,"list"));
+        }
+        server.connectTo(null,0);
+        assertThrows(SocketTimeoutException.class,()->Link.awaitPC(local,local,callback,server.fingerprint,200));
+        assertThrows(IOException.class,()->server.connectTo(InetAddress.getByName("192.168.1.1"),callback));
+    }
     @Test(timeout=180000) public void transferMatrix() throws Exception {
         TransferMatrix.cases().keySet().forEach(name -> server.offers.put(name,server.inbox.resolve(name)));
         TransferMatrix.run(temp.newFolder().toPath(),port,server.fingerprint,token);

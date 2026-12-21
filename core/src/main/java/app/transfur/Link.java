@@ -60,6 +60,14 @@ public final class Link implements Closeable {
         InetAddress address = InetAddress.getByName(host);
         Transfer.require(address.isSiteLocalAddress() || address.isLinkLocalAddress()
                 || address.isLoopbackAddress(), "Use a local network address");
+        SSLSocket socket = (SSLSocket)pinned(fingerprint).createSocket();
+        try {
+            socket.connect(new InetSocketAddress(address, port), 6000);
+            return socket;
+        } catch (IOException e) { socket.close(); throw e; }
+    }
+
+    private static SSLSocketFactory pinned(String fingerprint) throws Exception {
         SSLContext context = SSLContext.getInstance("TLS");
         context.init(null, new TrustManager[]{new X509TrustManager() {
             public X509Certificate[] getAcceptedIssuers() { return new X509Certificate[0]; }
@@ -72,12 +80,54 @@ public final class Link implements Closeable {
                 chain[0].checkValidity();
             }
         }}, null);
-        SSLSocket socket = (SSLSocket)context.getSocketFactory().createSocket();
-        try {
-            socket.connect(new InetSocketAddress(address, port), 6000);
-            return socket;
-        } catch (IOException e) { socket.close(); throw e; }
+        return context.getSocketFactory();
     }
+
+    public static final int PHONE_PORT=49496;
+
+    // Only the TCP direction changes. Android still verifies the PC certificate
+    // before Link.login can send a pairing token. No persistent phone listener.
+    public static SSLSocket awaitPC(String host,String fingerprint) throws Exception {
+        InetAddress pc=InetAddress.getByName(host);
+        Transfer.require(pc.isSiteLocalAddress() || pc.isLinkLocalAddress() || pc.isLoopbackAddress(),
+                "Use a local PC address");
+        InetAddress local;
+        try (DatagramSocket route=new DatagramSocket()) {
+            route.connect(pc,PHONE_PORT);
+            local=route.getLocalAddress();
+        }
+        Transfer.require(!local.isAnyLocalAddress(),"Join the PC network first");
+        return awaitPC(local,pc,PHONE_PORT,fingerprint,12000);
+    }
+
+    static SSLSocket awaitPC(InetAddress local, InetAddress pc, int port, String fingerprint,
+                             int timeout) throws Exception {
+        SSLSocketFactory factory=pinned(fingerprint);
+        long deadline=System.nanoTime()+timeout*1000000L;
+        // Parallel files serialize only the accept, never TLS or file I/O.
+        Socket raw;
+        synchronized (acceptLock) {
+            try (ServerSocket listener=new ServerSocket()) {
+                listener.setReuseAddress(true);
+                listener.bind(new InetSocketAddress(local,port),1);
+                for (;;) {
+                    long left=(deadline-System.nanoTime())/1000000L;
+                    if (left<=0) throw new SocketTimeoutException("Enable PC connects on Linux");
+                    listener.setSoTimeout((int)left);
+                    raw=listener.accept();
+                    if (pc==null ? raw.getInetAddress().isSiteLocalAddress() :
+                            pc.equals(raw.getInetAddress())) break;
+                    raw.close();
+                }
+            }
+        }
+        try {
+            raw.getOutputStream().write(READY);
+            return (SSLSocket)factory.createSocket(raw,raw.getInetAddress().getHostAddress(),raw.getPort(),true);
+        } catch (Exception e) { raw.close(); throw e; }
+    }
+    private static final Object acceptLock=new Object();
+    public static final int READY=0x54;
 
     public void login(String token, String action) throws IOException {
         out.writeUTF(MAGIC);

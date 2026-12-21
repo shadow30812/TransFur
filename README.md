@@ -8,6 +8,25 @@ Copy files and folders between Android and Linux over a local connection. The ph
 
 ## Connect
 
+### PC connects (no inbound Linux firewall rule)
+
+Install the updated app on both devices. The PC starts the TCP connection. The phone still verifies the PC certificate before sending any pairing or file data.
+
+1. On the same private network, open **Devices → Show phone addresses** on Android. In Linux TransFur, choose **PC connects** and enter the phone address for that network.
+2. Choose **Connect and pair**. On Android, choose **Scan PC code** and scan the new code. For an existing pairing, choose **Connect** on Linux and **Connection method → PC connects to this phone** on Android.
+3. Send or receive files as usual. Linux retries the selected phone address while this mode is on. Android listens on TCP 49496 only while waiting for a request. The network must allow the PC to reach the phone.
+4. To stop retries, select **PC connects → Turn off**. Switch Android back to Wi-Fi under **Connection method**. If addresses change, update the phone address on Linux and the PC address under **Enter pairing details** on Android.
+
+### Wi-Fi Direct
+
+On Android, use **Devices → Connection method → Create a Wi-Fi Direct group**. If group creation fails, turn off the personal hotspot and leave Wi-Fi on. Switching Wi-Fi networks may interrupt internet access.
+
+On Linux, choose **Wi-Fi Direct**, select the group and enter the password and phone address displayed on Android. TransFur uses NetworkManager (`nmcli`) to create a temporary connection. For the first pairing, scan the PC code. If you already paired, select **PC connects to this phone** on Android. Without NetworkManager, join in system Wi-Fi settings and use **PC connects** above.
+
+Choose **Leave group** on Linux to remove the temporary profile and try to reconnect to the previous network. On Android, choose **Wi-Fi Direct · details or disconnect**, then **End group**. If Android kills the process, the group can outlive the app.
+
+### Phone connects to Linux
+
 1. Put both devices on the same private IPv4 network. A phone hotspot, Ethernet to the same router or USB tethering also works when the devices can reach each other.
 2. Open TransFur on Linux. If prompted, select the address on that network. Permit inbound TCP 49494 only on the trusted interface. Guest networks may block connections between devices.
 3. Choose **Pair phone**. On Android, open **Devices → Scan PC code**. The code expires after two minutes, after one use or when you close the dialog. Keep it private.
@@ -15,8 +34,6 @@ Copy files and folders between Android and Linux over a local connection. The ph
 5. To revoke a phone, use **Devices and clipboard → Paired phones** on Linux. Revocation interrupts active connections. Other paired phones can resume.
 
 For Bluetooth, pair in the system settings first. Enable **Accept paired Bluetooth connections** on Linux and select the paired computer under **Connection method** on Android. The optional Linux bridge needs BlueZ, Python 3, dbus-python and PyGObject. It carries the same TLS connection over RFCOMM. If no LAN is available, start Linux in loopback mode and choose Bluetooth on the phone before scanning.
-
-For Wi-Fi Direct, create a group under **Connection method**. Join the displayed network from Linux, then launch the desktop app on that address. Support depends on the wireless hardware and OS. Use the normal hotspot if group creation fails.
 
 ## Transfer and recover
 

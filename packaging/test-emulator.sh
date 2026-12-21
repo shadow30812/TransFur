@@ -10,20 +10,23 @@ dir=$(mktemp -d)
 if (( $("${device[@]}" shell getprop ro.build.version.sdk | tr -d '\r') >= 33 )); then
     "${device[@]}" shell pm grant app.transfur android.permission.POST_NOTIFICATIONS
 fi
-java -cp 'desktop/build/classes/java/test:desktop/build/install/desktop/lib/*' app.transfur.AndroidFixture "$dir/access" &
+callback=$("${device[@]}" forward tcp:0 tcp:49496 | tr -d '\r')
+[[ $callback =~ ^[0-9]+$ ]]
+java -cp 'desktop/build/classes/java/test:desktop/build/install/desktop/lib/*' app.transfur.AndroidFixture "$dir/access" "$callback" &
 fixture=$!
 ports=()
 cleanup() {
     kill "$fixture" 2>/dev/null || true
+    "${device[@]}" forward --remove "tcp:$callback" || true
     for port in "${ports[@]}"; do "${device[@]}" reverse --remove "tcp:$port"; done
 }
 trap cleanup EXIT
 for i in {1..60}; do [[ -s $dir/access ]] && break; sleep 0.25; done
-read -r pin key prefix < "$dir/access"
+read -r pin key prefix invite < "$dir/access"
 "${device[@]}" reverse --no-rebind tcp:49495 tcp:49495
 ports+=(49495)
 "${device[@]}" reverse --no-rebind tcp:49494 tcp:49495
 ports+=(49494)
-"${device[@]}" shell am instrument -w -e testPin "$pin" -e testKey "$key" -e testFolder "$prefix" \
+"${device[@]}" shell am instrument -w -e testPin "$pin" -e testKey "$key" -e testFolder "$prefix" -e testInvite "$invite" \
   app.transfur.test/androidx.test.runner.AndroidJUnitRunner | tee "$dir/results"
-grep -q 'OK (7 tests)' "$dir/results"
+grep -q 'OK (8 tests)' "$dir/results"

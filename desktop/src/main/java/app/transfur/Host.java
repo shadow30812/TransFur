@@ -10,7 +10,13 @@ import java.util.concurrent.*;
 import javax.net.ssl.*;
 
 final class Host implements Closeable {
-    final SSLServerSocket listener;
+    volatile SSLServerSocket listener;
+    private final SSLContext context;
+    private volatile Thread connector;
+    private volatile InetAddress phone;
+    private Transfer.Approval approval;
+    private Transfer.Progress progressSink;
+    private java.util.function.Consumer<String> statusSink;
     final String fingerprint;
     final Pairings pairings;
     volatile String clipboard = "";
@@ -47,6 +53,7 @@ final class Host implements Closeable {
         km.init(ks,password);
         SSLContext ctx = SSLContext.getInstance("TLS");
         ctx.init(km.getKeyManagers(),null,null);
+        context=ctx;
         pairings=new Pairings(home);
         listener = (SSLServerSocket)ctx.getServerSocketFactory().createServerSocket(port,8,address);
     }
@@ -59,13 +66,16 @@ final class Host implements Closeable {
     }
 
     void advertise(java.util.function.Consumer<String> status) {
+        var bound=listener;
         Thread t = new Thread(()->{
             try {
-                var dns = javax.jmdns.JmDNS.create(listener.getInetAddress());
-                discovery = dns;
-                if (listener.isClosed()) { dns.close(); return; }
+                var dns = javax.jmdns.JmDNS.create(bound.getInetAddress());
+                synchronized(this) {
+                    if (!bound.isClosed() && bound==listener) discovery=dns;
+                }
+                if (bound.isClosed() || bound!=listener) { dns.close(); return; }
                 dns.registerService(javax.jmdns.ServiceInfo.create("_transfur._tcp.local.",
-                    "TransFur " + fingerprint.substring(0,8),listener.getLocalPort(),"version=1"));
+                    "TransFur " + fingerprint.substring(0,8),bound.getLocalPort(),"version=1"));
             } catch (IOException e) { status.accept("Discovery unavailable · use QR pairing"); }
         });
         t.setDaemon(true);
@@ -73,22 +83,124 @@ final class Host implements Closeable {
     }
 
     void start(Transfer.Approval approve, Transfer.Progress progress, java.util.function.Consumer<String> status) {
+        approval=approve;
+        progressSink=progress;
+        statusSink=status;
+        var bound=listener;
         Thread loop = new Thread(()->{
-            while (!listener.isClosed()) try {
-                SSLSocket s = (SSLSocket)listener.accept();
-                if (paused || clients.size()>=4) { s.close(); continue; }
-                clients.add(s);
-                workers.execute(()->{
-                    try (s; Link link = new Link(s,speedLimit)) {
-                        if (paused) return;
-                        handle(link,approve,progress);
-                    } catch (IOException ex) { status.accept("Stopped · " + ex.getMessage()); }
-                    finally { clients.remove(s); }
-                });
-            } catch (IOException ex) { if (!listener.isClosed()) status.accept(ex.getMessage()); }
+            while (!bound.isClosed()) try {
+                SSLSocket s = (SSLSocket)bound.accept();
+                synchronized(this) {
+                    if (bound!=listener) s.close();
+                    else serve(s);
+                }
+            } catch (IOException ex) { if (!bound.isClosed()) status.accept(ex.getMessage()); }
         },"TransFur listener");
         loop.setDaemon(true);
         loop.start();
+    }
+
+    synchronized void rebind(InetAddress local) throws IOException {
+        Transfer.require(clients.isEmpty() && !listener.isClosed(),"Finish active transfers before switching networks");
+        if (listener.getInetAddress().equals(local)) return;
+        var previous=listener;
+        var next=(SSLServerSocket)context.getServerSocketFactory().createServerSocket(
+                previous.getLocalPort(),8,local);
+        connectTo(null,0);
+        pairings.clearInvite();
+        listener=next;
+        previous.close();
+        var dns=discovery;
+        discovery=null;
+        if (dns!=null) {
+            Thread clean=new Thread(()->{ try { dns.close(); } catch(IOException ignored) {} });
+            clean.setDaemon(true);
+            clean.start();
+        }
+        start(approval,progressSink,statusSink);
+    }
+
+    private synchronized void serve(SSLSocket s) throws IOException {
+        if (paused || listener.isClosed() || clients.size()>=4) { s.close(); return; }
+        clients.add(s);
+        try {
+            workers.execute(()->{
+                try (s; Link link = new Link(s,speedLimit)) {
+                    if (!paused) handle(link,approval,progressSink);
+                } catch (IOException ex) { statusSink.accept("Stopped · " + ex.getMessage()); }
+                finally { clients.remove(s); }
+            });
+        } catch (RejectedExecutionException e) { clients.remove(s); s.close(); }
+    }
+
+    InetAddress phone() { return phone; }
+
+    synchronized void connectTo(InetAddress target,int port) throws IOException {
+        if (target!=null) {
+            InetAddress local=listener.getInetAddress();
+            Transfer.require(target instanceof Inet4Address &&
+                (local.isLoopbackAddress() ? target.isLoopbackAddress() :
+                 target.isSiteLocalAddress() && !target.equals(local) && onNetwork(local,target)),
+                "Choose a phone on the selected local network");
+        }
+        if (connector!=null) connector.interrupt();
+        phone=target;
+        connector=null;
+        if (target==null) return;
+        connector=new Thread(()->{
+            int delay=200;
+            while (!listener.isClosed() && Thread.currentThread()==connector) {
+                if (!paused && clients.size()<4) {
+                    try {
+                        dialPhone(target,port);
+                        delay=200;
+                        continue;
+                    } catch (IOException ignored) {
+                        // Android only listens when it has a request ready.
+                        delay=Math.min(2000,delay*2);
+                    }
+                }
+                try { Thread.sleep(delay); }
+                catch (InterruptedException stop) { return; }
+            }
+        },"TransFur phone connection");
+        connector.setDaemon(true);
+        connector.start();
+    }
+
+    static boolean onNetwork(InetAddress local,InetAddress target) throws SocketException {
+        NetworkInterface net=NetworkInterface.getByInetAddress(local);
+        if (net==null) return false;
+        for (InterfaceAddress entry:net.getInterfaceAddresses()) {
+            if (!entry.getAddress().equals(local) || target.equals(entry.getBroadcast())) continue;
+            int prefix=entry.getNetworkPrefixLength();
+            if (prefix<1 || prefix>32) continue;
+            byte[] a=local.getAddress(), b=target.getAddress();
+            if (a.length!=4 || b.length!=4) return false;
+            for (int i=0;i<prefix;i++)
+                if (((a[i/8]^b[i/8]) & (128 >> (i%8)))!=0) return false;
+            return true;
+        }
+        return false;
+    }
+
+    private void dialPhone(InetAddress target,int port) throws IOException {
+        Socket raw=new Socket();
+        try {
+            InetAddress local=listener.getInetAddress();
+            Transfer.require(local.isLoopbackAddress() || onNetwork(local,target),"Network changed");
+            raw.bind(new InetSocketAddress(local,0));
+            raw.connect(new InetSocketAddress(target,port),1500);
+            raw.setSoTimeout(2000);
+            Transfer.require(raw.getInputStream().read()==Link.READY,"Phone unavailable");
+            SSLSocket secure=(SSLSocket)context.getSocketFactory().createSocket(
+                    raw,target.getHostAddress(),port,true);
+            secure.setUseClientMode(false);
+            synchronized (this) {
+                if (Thread.currentThread()!=connector) { secure.close(); return; }
+                serve(secure);
+            }
+        } catch (IOException | RuntimeException e) { raw.close(); throw e; }
     }
 
     void handle(Link link, Transfer.Approval approve, Transfer.Progress progress) throws IOException {
@@ -171,6 +283,7 @@ final class Host implements Closeable {
         for (Socket client : clients) try { client.close(); } catch (IOException ignored) {}
     }
     public void close() throws IOException {
+        connectTo(null,0);
         pause();
         listener.close();
         workers.shutdownNow();

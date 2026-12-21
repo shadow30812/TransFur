@@ -110,9 +110,178 @@ public class Desktop {
         chooser.setMultiSelectionEnabled(true);
         if (chooser.showOpenDialog(window)==JFileChooser.APPROVE_OPTION) share(chooser.getSelectedFiles());
     }
+    final JLabel networkLabel=new JLabel();
+
+    static InetAddress phoneAddress(String input) throws IOException {
+        if(!input.matches("[0-9]{1,3}(\\.[0-9]{1,3}){3}")) throw new IOException("Enter the phone’s local IPv4 address");
+        InetAddress address=InetAddress.getByName(input);
+        if(!address.getHostAddress().equals(input) || !address.isSiteLocalAddress())
+            throw new IOException("Enter a private IPv4 address");
+        return address;
+    }
+
+    static boolean directAddress(InetAddress ip) {
+        return ip.getHostAddress().startsWith("192.168.49.") && !ip.getHostAddress().endsWith(".1");
+    }
+
+    private void updateNetworkLabel() {
+        InetAddress phone=host.phone();
+        networkLabel.setText(host.listener.getInetAddress().getHostAddress()+
+                (phone==null?" · Local network":" → "+phone.getHostAddress()));
+    }
+
+    private Path phoneSetting() { return home.resolve("outbound-phone"); }
+
+    private void restorePhone() {
+        updateNetworkLabel();
+        if (!Files.isRegularFile(phoneSetting(),LinkOption.NOFOLLOW_LINKS) || host.pairings.snapshot().isEmpty()) return;
+        try {
+            String[] saved=Files.readString(phoneSetting()).split(" ");
+            InetAddress local=host.listener.getInetAddress();
+            if (saved.length!=2 || !saved[0].equals(local.getHostAddress()) &&
+                    !(directAddress(local) && saved[1].equals("192.168.49.1"))) return;
+            host.connectTo(phoneAddress(saved[1]),Link.PHONE_PORT);
+            updateNetworkLabel();
+        } catch (IOException e) { report("Choose PC connects to update your phone address"); }
+    }
+
+    void configurePhone() {
+        InetAddress local=host.listener.getInetAddress();
+        if(local.isLoopbackAddress()) { report("Join the phone network and reopen TransFur"); return; }
+        JTextField ip=new JTextField(host.phone()!=null ? host.phone().getHostAddress() :
+                directAddress(local) ? "192.168.49.1" : "",22);
+        JCheckBox remember=new JCheckBox("Reconnect on this network when TransFur opens",true);
+        Object[] fields={"Linux opens the connection. No incoming PC firewall rule is needed.",
+            "On Android, open Devices → Show phone addresses.", "Phone address on "+local.getHostAddress(),ip,remember,
+            "For an existing pairing, choose PC connects under Connection method on Android."};
+        int choice=JOptionPane.showOptionDialog(window,fields,"PC connects",JOptionPane.DEFAULT_OPTION,
+            JOptionPane.PLAIN_MESSAGE,null,new String[]{"Connect and pair","Connect","Turn off","Cancel"},"Connect");
+        if(choice<0 || choice==3) return;
+        try {
+            InetAddress target=choice==2 ? null : phoneAddress(ip.getText().trim());
+            host.connectTo(target,Link.PHONE_PORT);
+            updateNetworkLabel();
+            if(target==null || !remember.isSelected()) Files.deleteIfExists(phoneSetting());
+            else {
+                Path tmp=Files.createTempFile(home,"phone",".tmp");
+                try {
+                    Files.writeString(tmp,local.getHostAddress()+" "+target.getHostAddress());
+                    Files.move(tmp,phoneSetting(),StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.ATOMIC_MOVE);
+                } finally { Files.deleteIfExists(tmp); }
+            }
+            report(target==null?"PC connects off":"Waiting for a request from "+target.getHostAddress());
+            if(choice==0) pair();
+        } catch(IOException e) { JOptionPane.showMessageDialog(window,e.getMessage()); }
+    }
+
+    private volatile WifiDirect wifi;
+    private InetAddress previousAddress;
+    private final JButton directButton=button("Wi-Fi Direct",this::manageWifi);
+
+    private void wifiFailure(Exception e) {
+        Throwable cause=e.getCause()==null?e:e.getCause();
+        directButton.setEnabled(true);
+        report("Check Wi-Fi settings");
+        JOptionPane.showMessageDialog(window,cause.getMessage()+
+                "\nYou can also join the group in Linux Wi-Fi settings and reopen TransFur.");
+    }
+
+    private void manageWifi() {
+        if (bluetooth!=null && bluetooth.isAlive()) { report("Turn off the Bluetooth receiver first"); return; }
+        if (!host.clients.isEmpty()) { report("Finish active transfers before switching networks"); return; }
+        directButton.setEnabled(false);
+        if(wifi!=null) { switchWifi(wifi,null,null,null); return; }
+        report("Looking for Wi-Fi Direct groups…");
+        new SwingWorker<String[],Void>() {
+            WifiDirect adapter;
+            protected String[] doInBackground() throws IOException {
+                adapter=WifiDirect.adapter(WifiDirect::nmcli);
+                return adapter.groups();
+            }
+            protected void done() {
+                try {
+                    String[] names=get();
+                    JComboBox<String> networks=new JComboBox<>(names);
+                    networks.setEditable(true);
+                    JPasswordField password=new JPasswordField(22);
+                    JTextField phone=new JTextField("192.168.49.1",18);
+                    Object[] fields={"On Android, open Devices → Connection method → Create a Wi-Fi Direct group.",
+                        "Joining may interrupt internet access on this PC.","Phone network",networks,
+                        "Group password",password,"Phone address shown by Android",phone};
+                    int result=JOptionPane.showConfirmDialog(window,fields,"Join Wi-Fi Direct",
+                            JOptionPane.OK_CANCEL_OPTION,JOptionPane.PLAIN_MESSAGE);
+                    if(result!=JOptionPane.OK_OPTION) {
+                        directButton.setEnabled(true);
+                        report("Ready");
+                        return;
+                    }
+                    InetAddress target=phoneAddress(phone.getText().trim());
+                    char[] secret=password.getPassword();
+                    password.setText("");
+                    switchWifi(adapter,String.valueOf(networks.getSelectedItem()),secret,target);
+                } catch(Exception e) { wifiFailure(e); }
+            }
+        }.execute();
+    }
+
+    private void switchWifi(WifiDirect adapter,String ssid,char[] secret,InetAddress target) {
+        boolean join=ssid!=null;
+        if(!host.clients.isEmpty()) {
+            if(secret!=null) Arrays.fill(secret,'\0');
+            directButton.setEnabled(true);
+            report("Finish active transfers first");
+            return;
+        }
+        boolean wasPaused=host.paused;
+        host.paused=true;
+        report(join?"Joining the phone network…":"Leaving Wi-Fi Direct…");
+        new SwingWorker<Void,Void>() {
+            protected Void doInBackground() throws Exception {
+                if(join) {
+                    previousAddress=host.listener.getInetAddress();
+                    wifi=adapter;
+                    try {
+                        InetAddress local=phoneAddress(adapter.join(ssid,secret));
+                        if(local.equals(target) || !Host.onNetwork(local,target))
+                            throw new IOException("Check the phone address in the group dialog");
+                        host.rebind(local);
+                        host.connectTo(target,Link.PHONE_PORT);
+                    } catch(Exception failure) {
+                        try { adapter.leave(); } catch(IOException cleanup) { failure.addSuppressed(cleanup); }
+                        wifi=null;
+                        throw failure;
+                    }
+                } else {
+                    host.connectTo(null,0);
+                    try { adapter.leave(); }
+                    finally {
+                        wifi=null;
+                        InetAddress address=NetworkInterface.getByInetAddress(previousAddress)!=null ?
+                                previousAddress : InetAddress.getByName("127.0.0.1");
+                        host.rebind(address);
+                    }
+                }
+                if(host.listener.getInetAddress().isSiteLocalAddress()) host.advertise(Desktop.this::report);
+                return null;
+            }
+            protected void done() {
+                host.paused=wasPaused;
+                directButton.setEnabled(true);
+                directButton.setText(wifi==null?"Wi-Fi Direct":"Leave group");
+                updateNetworkLabel();
+                try {
+                    get();
+                    if(!join) { restorePhone(); report("Left Wi-Fi Direct"); }
+                    else if(!wasPaused && host.pairings.snapshot().isEmpty()) pair();
+                    else report("Wi-Fi Direct joined · use PC connects on Android or scan Pair phone");
+                } catch(Exception e) { wifiFailure(e); }
+            }
+        }.execute();
+    }
+
     void pair() {
         try {
-            String code = host.listener.getInetAddress().getHostAddress()+"|"+host.fingerprint+"|"+host.pairings.invite();
+            String code = host.listener.getInetAddress().getHostAddress()+"|"+host.fingerprint+"|"+host.pairings.invite()+(host.phone()==null?"":"|callback");
             var matrix = new QRCodeWriter().encode(code,BarcodeFormat.QR_CODE,320,320);
             BufferedImage qr = new BufferedImage(320,320,BufferedImage.TYPE_INT_RGB);
             for (int x=0;x<320;x++) for(int y=0;y<320;y++) qr.setRGB(x,y,matrix.get(x,y)?0:0xffffff);
@@ -185,8 +354,9 @@ public class Desktop {
             for (var ip : Collections.list(net.getInetAddresses()))
                 if (ip instanceof Inet4Address && ip.isSiteLocalAddress()) ips.add(ip);
         if (ips.isEmpty()) ips.add(InetAddress.getByName("127.0.0.1"));
+        InetAddress direct=ips.stream().filter(Desktop::directAddress).findFirst().orElse(null);
         InetAddress address = ips.size()==1 ? ips.get(0) : (InetAddress)JOptionPane.showInputDialog(
-            window,"Choose your local interface","TransFur",JOptionPane.QUESTION_MESSAGE,null,ips.toArray(),ips.get(0));
+            window,"Choose your local interface","TransFur",JOptionPane.QUESTION_MESSAGE,null,ips.toArray(),direct!=null?direct:ips.get(0));
         if (address==null) return;
         host = new Host(home,address,preview ? 0 : Link.PORT);
         window.setIconImage(icon);
@@ -195,8 +365,16 @@ public class Desktop {
         main.setBorder(new EmptyBorder(22,24,22,24));
         JPanel title = new JPanel(new BorderLayout(12,0));
         title.add(new JLabel(new ImageIcon(icon.getScaledInstance(56,56,Image.SCALE_SMOOTH))),BorderLayout.WEST);
-        title.add(new JLabel("<html><h2>TransFur</h2>"+address.getHostAddress()+" · Local network</html>"));
-        title.add(button("Pair phone", this::pair),BorderLayout.EAST);
+        JPanel identity=new JPanel(new GridLayout(2,1));
+        identity.add(new JLabel("<html><h2>TransFur</h2></html>"));
+        identity.add(networkLabel);
+        updateNetworkLabel();
+        title.add(identity);
+        JPanel pairing=new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        pairing.add(directButton);
+        pairing.add(button("PC connects",this::configurePhone));
+        pairing.add(button("Pair phone", this::pair));
+        title.add(pairing,BorderLayout.EAST);
         main.add(title,BorderLayout.NORTH);
         JPanel files = new JPanel(new BorderLayout(0,10));
         files.add(new JLabel("Shared with paired phones   ·   Drop files or folders here"),BorderLayout.NORTH);
@@ -255,6 +433,7 @@ public class Desktop {
                 "Paired phones",JOptionPane.PLAIN_MESSAGE,null,entries.values().toArray(),null);
             if(name!=null) for (var entry:entries.entrySet()) if(entry.getValue().equals(name)) try {
                 host.revoke(entry.getKey());
+                if(host.pairings.snapshot().isEmpty()) { host.connectTo(null,0); updateNetworkLabel(); Files.deleteIfExists(phoneSetting()); }
                 pause.setText("Pause");
                 report("Device forgotten · other phones can resume");
             } catch(IOException ex) { report(ex.getMessage()); }
@@ -263,6 +442,7 @@ public class Desktop {
             if (JOptionPane.showConfirmDialog(window,"Disconnect and revoke access for all phones?",
                     "Forget devices",JOptionPane.YES_NO_OPTION)==JOptionPane.YES_OPTION) try {
                 host.revoke();
+                host.connectTo(null,0); updateNetworkLabel(); Files.deleteIfExists(phoneSetting());
                 host.clipboard="";
                 pause.setText("Pause");
                 report("Access revoked · scan a new code to pair");
@@ -295,6 +475,11 @@ public class Desktop {
             bar.setValue(size==0 ? 1000 : (int)(1000.0*saved/size));
             status.setText("Saved "+saved+" / "+size+" bytes · "+name);
         }),this::report);
+        restorePhone();
+        Runtime.getRuntime().addShutdownHook(new Thread(()->{
+            WifiDirect active=wifi;
+            if(active!=null) try { active.leave(); } catch(IOException ignored) {}
+        },"Restore Wi-Fi"));
         if (SystemTray.isSupported()) {
             TrayIcon tray = new TrayIcon(icon,"TransFur");
             tray.setImageAutoSize(true);

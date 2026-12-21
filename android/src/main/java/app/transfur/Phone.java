@@ -17,7 +17,6 @@ import java.util.*;
 import org.json.*;
 
 public class Phone extends Activity {
-    android.net.wifi.p2p.WifiP2pManager.Channel directChannel;
     SharedPreferences prefs;
     LinearLayout page;
     TextView status, device;
@@ -99,7 +98,7 @@ public class Phone extends Activity {
     void message(String s) { runOnUiThread(()->Toast.makeText(this,s,Toast.LENGTH_LONG).show()); }
     void refresh() {
         String[] key = prefs.getString("key","").split("[|]");
-        device.setText(key.length==3 ? "Paired PC  ·  "+(prefs.contains("bluetooth")?"Bluetooth":key[0]) : "Pair a PC to begin");
+        device.setText(key.length==3 ? "Paired PC  ·  "+(prefs.contains("bluetooth")?"Bluetooth":prefs.getBoolean("callback",false)?"PC connects · "+key[0]:key[0]) : "Pair a PC to begin");
         status.setText(prefs.getString("status","Ready"));
         meter.setProgress(prefs.getInt("progress",0));
     }
@@ -153,7 +152,9 @@ public class Phone extends Activity {
         action("Scan PC code",()->new IntentIntegrator(this).setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
             .setPrompt("Scan the TransFur code on your PC").initiateScan());
         action("Find paired PC",this::discover);
-        if(state==null && prefs.contains("key") && !prefs.contains("bluetooth") &&
+        action("Wi-Fi Direct · details or disconnect",()->Routes.manage(this));
+        action("Show phone addresses",()->Routes.addresses(this));
+        if(state==null && prefs.contains("key") && !prefs.contains("bluetooth") && !prefs.getBoolean("callback",false) &&
                 Intent.ACTION_MAIN.equals(getIntent().getAction())) page.postDelayed(this::discover,500);
         action("Enter pairing details",this::manual);
         action("Test connection speed",()->new Thread(()->{
@@ -229,9 +230,18 @@ public class Phone extends Activity {
         if (state==null && (Intent.ACTION_SEND.equals(getIntent().getAction()) ||
                 Intent.ACTION_SEND_MULTIPLE.equals(getIntent().getAction()))) importFiles(getIntent(),false);
     }
+    @Override public void onRequestPermissionsResult(int request,String[] names,int[] results) {
+        super.onRequestPermissionsResult(request,names,results);
+        if(request==41 || request==42) {
+            if(results.length==0 || results[results.length-1]!=android.content.pm.PackageManager.PERMISSION_GRANTED)
+                message("Wi-Fi Direct needs Nearby devices or location permission");
+            else if(request==41) Routes.direct(this);
+            else Routes.manage(this);
+        }
+    }
     @Override protected void onDestroy() {
         prefs.unregisterOnSharedPreferenceChangeListener(listener);
-        if(directChannel!=null) directChannel.close();
+        Routes.onDestroy(this);
         super.onDestroy();
     }
     void clipboard(boolean send) {
@@ -263,6 +273,15 @@ public class Phone extends Activity {
     void discover() {
         String[] key=prefs.getString("key","").split("[|]");
         if (key.length!=3 || key[1].length()<8) { message("Scan the PC code once before rediscovery"); return; }
+        if (prefs.getBoolean("callback",false) && !prefs.contains("bluetooth")) {
+            new Thread(()->{
+                try (var socket=Routes.connect(this,prefs,key); Link link=new Link(socket)) {
+                    link.login(key[2],"list");
+                    message("Connected to PC");
+                } catch(Exception e) { message("Open TransFur on Linux and select PC connects"); }
+            }).start();
+            return;
+        }
         NsdManager nsd=getSystemService(NsdManager.class);
         if(nsd==null) { message("Use QR pairing instead"); return; }
         NsdManager.DiscoveryListener scan=new NsdManager.DiscoveryListener() {
@@ -312,6 +331,8 @@ public class Phone extends Activity {
             prefs.edit().putString("key",code+"|"+prior[1]+"|"+prior[2]).apply();
             return;
         }
+        boolean callback=code!=null && code.endsWith("|callback");
+        if (callback) code=code.substring(0,code.length()-9);
         if (code==null || !code.matches("[0-9.]{7,15}[|][0-9a-f]{64}[|][0-9a-f]{64}")) {
             message("Invalid pairing code"); return;
         }
@@ -322,7 +343,9 @@ public class Phone extends Activity {
         }
         String[] candidate=code.split("[|]");
         new Thread(()->{
-            try(var socket=Routes.connect(this,prefs,candidate); Link link=new Link(socket)) {
+            try(var socket=callback ? Link.awaitPC(candidate[0],candidate[1]) :
+                    prefs.contains("bluetooth") ? Routes.connect(this,prefs,candidate) :
+                    Link.dial(candidate[0],Link.PORT,candidate[1]); Link link=new Link(socket)) {
                 link.login(candidate[2],"pair");
                 link.out.writeUTF(Build.MODEL);
                 link.out.flush();
@@ -334,12 +357,15 @@ public class Phone extends Activity {
                         message("Current queue belongs to a different PC"); return;
                     }
                     var update=prefs.edit().putString("key",candidate[0]+"|"+candidate[1]+"|"+token);
+                    update.putBoolean("callback",callback);
+                    if (callback) update.remove("bluetooth");
                     if (old.length!=3 || !old[1].equals(candidate[1])) update.putBoolean("auto",false);
                     update.apply();
                     section(0);
                     message("Paired securely");
                 });
-            } catch(Exception e) { message("Pairing failed · reopen Pair phone on the PC and try again"); }
+            } catch(Exception e) { message(callback ? "Pairing failed · check the phone address in PC connects" :
+                "Pairing failed · try PC connects on Linux and scan its new code"); }
         }).start();
     }
     @Override protected void onActivityResult(int req,int result,Intent data) {
