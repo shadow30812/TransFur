@@ -198,6 +198,11 @@ public class Phone extends Activity {
                     .setPositiveButton("Close",null).show());
             } catch(Exception e) { message(e.toString()); }
         }).start());
+        action("Background transfer settings",()->new AlertDialog.Builder(this)
+            .setTitle("When the screen locks")
+            .setMessage("Allow notifications for Pause and Resume. If Realme stops a transfer, open App info → Battery usage and allow background activity. Android may still limit long transfers.")
+            .setPositiveButton("App info",(d,w)->startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getPackageName()))))
+            .setNegativeButton("Close",null).show());
         action("Parallel transfers",()->new AlertDialog.Builder(this).setTitle("Parallel files · next batch")
             .setSingleChoiceItems(new String[]{"1 · sequential","2 · balanced","3","4"},prefs.getInt("parallel",2)-1,(d,i)->{
                 prefs.edit().putInt("parallel",i+1).apply(); d.dismiss();
@@ -294,6 +299,10 @@ public class Phone extends Activity {
         ClipboardManager clipboard=getSystemService(ClipboardManager.class);
         ClipData current=send ? clipboard.getPrimaryClip() : null;
         CharSequence text=current==null ? null : current.getItemAt(0).getText();
+        shareText(send,text);
+    }
+    void shareText(boolean send,CharSequence text) {
+        ClipboardManager clipboard=getSystemService(ClipboardManager.class);
         if (send && (text==null || text.length()>20000)) { message("Copy up to 20,000 characters first"); return; }
         new Thread(()->{
             try {
@@ -521,6 +530,13 @@ public class Phone extends Activity {
     }
     void importFiles(Intent data,boolean persist) {
         try {
+            if(Intent.ACTION_SEND.equals(data.getAction()) && !data.hasExtra(Intent.EXTRA_STREAM)
+                    && data.getCharSequenceExtra(Intent.EXTRA_TEXT)!=null) {
+                String shared=data.getCharSequenceExtra(Intent.EXTRA_TEXT).toString();
+                new AlertDialog.Builder(this).setTitle("Send text to paired PC?").setMessage(shared)
+                    .setPositiveButton("Send",(d,w)->shareText(true,shared)).setNegativeButton("Cancel",null).show();
+                return;
+            }
             ArrayList<Uri> sources=new ArrayList<>();
             if (data.getClipData()!=null) {
                 for(int i=0;i<data.getClipData().getItemCount();i++) sources.add(data.getClipData().getItemAt(i).getUri());

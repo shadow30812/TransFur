@@ -28,12 +28,25 @@ public final class Transfers extends Service {
         preferences.edit().putBoolean("paused",true).putString("status","Paused · saved blocks kept").apply();
         for(Socket s:active) try { s.close(); } catch(IOException ignored) {}
     }
+    public static final class Pause extends BroadcastReceiver {
+        public void onReceive(Context ctx,Intent ignored) {
+            if(running) pause(ctx.getSharedPreferences(PREF,0));
+        }
+    }
     Notification notification(String text) {
         PendingIntent view = PendingIntent.getActivity(this,0,new Intent(this,Phone.class),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        return new Notification.Builder(this,CHANNEL).setContentTitle("TransFur")
+        var builder=new Notification.Builder(this,CHANNEL).setContentTitle("TransFur");
+        if(paused) {
+            PendingIntent resume=PendingIntent.getForegroundService(this,3,new Intent(this,Transfers.class),PendingIntent.FLAG_IMMUTABLE);
+            builder.addAction(new Notification.Action.Builder(null,"Resume",resume).build());
+        } else {
+            PendingIntent stop=PendingIntent.getBroadcast(this,2,new Intent(this,Pause.class),PendingIntent.FLAG_IMMUTABLE);
+            builder.addAction(new Notification.Action.Builder(null,"Pause",stop).build());
+        }
+        return builder
             .setContentText(text).setContentIntent(view).setOnlyAlertOnce(true)
-            .setSmallIcon(android.R.drawable.stat_sys_upload).setOngoing(true).build();
+            .setSmallIcon(android.R.drawable.stat_sys_upload).setOngoing(!paused).build();
     }
     void status(String message) {
         prefs.edit().putString("status",message).apply();
@@ -43,18 +56,23 @@ public final class Transfers extends Service {
         prefs = getSharedPreferences(PREF,0);
         manager = getSystemService(NotificationManager.class);
         manager.createNotificationChannel(new NotificationChannel(CHANNEL,"File transfers",NotificationManager.IMPORTANCE_LOW));
-        startForeground(1,notification("Preparing"));
         if (running) return START_NOT_STICKY;
         running=true;
         paused=false;
+        prefs.edit().putBoolean("paused",false).apply();
+        manager.cancel(2);
+        startForeground(1,notification("Preparing"));
         executor.submit(()->{
             try { process(); }
             catch(Exception e) { if (!paused) status("Stopped · "+e.getMessage()+" · Resume to retry"); }
             finally {
                 active.clear();
-                running=false;
-                stopForeground(STOP_FOREGROUND_REMOVE);
-                stopSelf();
+                new Handler(Looper.getMainLooper()).post(()->{
+                    running=false;
+                    stopForeground(STOP_FOREGROUND_REMOVE);
+                    if(paused) manager.notify(2,notification("Paused · saved blocks retained"));
+                    stopSelf();
+                });
             }
         });
         return START_NOT_STICKY;

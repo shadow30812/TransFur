@@ -319,6 +319,9 @@ public class Desktop {
     }
     synchronized void record(String entry) {
         try {
+            if(entry.contains("   Received   ")) try {
+                new ProcessBuilder("notify-send","TransFur","Received and verified a file in your inbox").start();
+            } catch(IOException ignored) {}
             Files.writeString(home.resolve("history.log"),entry+"\n",StandardOpenOption.CREATE,
                     StandardOpenOption.APPEND,LinkOption.NOFOLLOW_LINKS);
         } catch(IOException e) { report("History unavailable · "+e.getMessage()); }
@@ -481,6 +484,7 @@ public class Desktop {
         window.setLocationRelativeTo(null);
         if (preview) { window.addNotify(); window.validate(); return; }
         window.setVisible(true);
+        Requests.listen(this);
         host.picker=items->{
             FutureTask<int[]> select=new FutureTask<>(()->{
                 JList<String> choices=new JList<>(items);
@@ -516,11 +520,30 @@ public class Desktop {
         if (SystemTray.isSupported()) {
             TrayIcon tray = new TrayIcon(icon,"TransFur");
             tray.setImageAutoSize(true);
-            tray.addActionListener(e-> { window.setState(Frame.NORMAL); window.toFront(); });
-            try { SystemTray.getSystemTray().add(tray); } catch (AWTException ignored) {}
+            Runnable show=()->{window.setVisible(true); window.setState(Frame.NORMAL); window.toFront();};
+            tray.addActionListener(e->show.run());
+            PopupMenu popup=new PopupMenu();
+            popup.add(new MenuItem("Open TransFur")).addActionListener(e->show.run());
+            popup.add(new MenuItem("Quit")).addActionListener(e->System.exit(0));
+            tray.setPopupMenu(popup);
+            try {
+                SystemTray.getSystemTray().add(tray);
+                window.setDefaultCloseOperation(JFrame.HIDE_ON_CLOSE);
+            } catch (AWTException ignored) {}
         }
     }
     public static void main(String[] args) {
+        Path home=Path.of(System.getProperty("user.home"),".transfur");
+        if(args.length>0 && args[0].equals("--send")) {
+            try {
+                if(!Files.exists(home,LinkOption.NOFOLLOW_LINKS))
+                    Files.createDirectory(home,PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+                if(!Files.getPosixFilePermissions(home,LinkOption.NOFOLLOW_LINKS).equals(PosixFilePermissions.fromString("rwx------")))
+                    throw new IOException("Expected private TransFur directory");
+                Requests.enqueue(home,args);
+            } catch(IOException ex) { System.err.println(ex.getMessage()); System.exit(1); }
+            return;
+        }
         boolean dark="dark".equals(System.getenv("TRANSFUR_THEME"));
         if (System.getenv("TRANSFUR_THEME")==null) try {
             Process theme=new ProcessBuilder("gsettings","get","org.gnome.desktop.interface","color-scheme").start();
