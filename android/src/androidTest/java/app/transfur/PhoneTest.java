@@ -69,8 +69,12 @@ public class PhoneTest {
                     for (int tap=0;tap<4;tap++,choices/=3) {
                         int selected=choices%3;
                         assertTrue(phone.tabs[selected].performClick());
-                        for (int i=0;i<3;i++)
+                        for (int i=0;i<3;i++) {
                             assertEquals(i==selected,phone.sections[i].getVisibility()==android.view.View.VISIBLE);
+                            assertEquals(i==selected,phone.tabs[i].isSelected());
+                            assertEquals(phone.getColor(i==selected?R.color.on_selection:R.color.ink),
+                                phone.tabs[i].getCurrentTextColor());
+                        }
                     }
                 }
             });

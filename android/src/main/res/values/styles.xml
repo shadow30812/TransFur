@@ -1,0 +1,17 @@
+<resources>
+    <style name="TransFur" parent="BaseTransFur">
+        <item name="android:windowBackground">@color/canvas</item>
+        <item name="android:colorBackground">@color/canvas</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:textColorPrimary">@color/ink</item>
+        <item name="android:textColorHint">@color/hint</item>
+        <item name="android:alertDialogTheme">@style/TransFurDialog</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+    <style name="TransFurDialog" parent="BaseDialog">
+        <item name="android:colorBackgroundFloating">@color/surface</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:textColorPrimary">@color/ink</item>
+        <item name="android:textColorHint">@color/hint</item>
+    </style>
+</resources>

@@ -16,6 +16,7 @@ public final class HelpActivity extends Activity {
         setTitle("TransFur Help");
         LinearLayout page=new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(dp(16),dp(8),dp(16),0);
         page.setOnApplyWindowInsetsListener((v,i)->{
             v.setPadding(dp(16)+i.getSystemWindowInsetLeft(),dp(8)+i.getSystemWindowInsetTop(),
                 dp(16)+i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());
@@ -26,11 +27,14 @@ public final class HelpActivity extends Activity {
         TextView heading=new TextView(this);
         heading.setText("Help");
         heading.setTextSize(24);
+        heading.setTextColor(getColor(R.color.fox));
         heading.setTypeface(null,android.graphics.Typeface.BOLD);
         header.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
         Button close=new Button(this);
         close.setText("Done");
         close.setAllCaps(false);
+        close.setBackgroundResource(R.drawable.selected_tab);
+        close.setTextColor(getColor(R.color.on_selection));
         close.setOnClickListener(v->finish());
         header.addView(close);
         page.addView(header);
@@ -39,6 +43,7 @@ public final class HelpActivity extends Activity {
         search.setHint("Search Help");
         page.addView(search);
         topics=new ListView(this);
+        topics.setBackgroundResource(R.color.surface);
         page.addView(topics,new LinearLayout.LayoutParams(-1,0,1));
         TextView empty=new TextView(this);
         empty.setText("No matching topics. Try fewer words.");

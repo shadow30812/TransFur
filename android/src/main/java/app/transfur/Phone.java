@@ -45,15 +45,15 @@ public class Phone extends Activity {
         getSystemService(android.net.ConnectivityManager.class).unregisterNetworkCallback(network);
         super.onStop();
     }
-    boolean dark;
     int ink,accent;
     void section(int index) {
         section=index;
         for(int i=0;i<3;i++) {
             sections[i].setVisibility(i==index?View.VISIBLE:View.GONE);
-            tabs[i].setTextColor(i==index?accent:ink);
+            tabs[i].setTextColor(i==index?getColor(R.color.on_selection):ink);
             tabs[i].setTypeface(null,i==index?Typeface.BOLD:Typeface.NORMAL);
-            tabs[i].setBackgroundColor(i==index?(dark?0xff244449:0xffdcedea):0x00000000);
+            tabs[i].setSelected(i==index);
+            tabs[i].setBackgroundResource(i==index?R.drawable.selected_tab:android.R.color.transparent);
         }
     }
     @Override public void onSaveInstanceState(Bundle state) {
@@ -77,17 +77,19 @@ public class Phone extends Activity {
         b.setText(label);
         b.setAllCaps(false);
         b.setOnClickListener(v->run.run());
-        boolean main=label.equals("Send files") || label.equals("Scan PC code") || label.equals("Compare and sync");
+        boolean send=label.equals("Send files");
+        boolean main=send || label.equals("Scan PC code") || label.equals("Preview changes");
         if(main) {
             b.setTypeface(null,Typeface.BOLD);
             b.setMinHeight(dp(60));
             b.setTextSize(17);
         }
-        b.setTextColor(main?0xffffffff:ink);
+        b.setTextColor(send?getColor(R.color.on_send):main?getColor(R.color.on_selection):ink);
         b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         b.setPadding(dp(18),dp(10),dp(18),dp(10));
         android.graphics.drawable.GradientDrawable shape=new android.graphics.drawable.GradientDrawable();
-        shape.setColor(main?0xff12635b:(dark?0xff213c41:0xffffffff));
+        shape.setColor(getColor(send?R.color.send:main?R.color.selection:R.color.button));
+        if(!main) shape.setStroke(dp(1),getColor(R.color.outline));
         shape.setCornerRadius(dp(14));
         b.setBackground(new android.graphics.drawable.RippleDrawable(
             android.content.res.ColorStateList.valueOf(0x30878787),shape,null));
@@ -119,18 +121,17 @@ public class Phone extends Activity {
             return;
         }
         if (getActionBar()!=null) getActionBar().hide();
-        dark=(getResources().getConfiguration().uiMode & 48)==32;
-        ink=dark?0xfff8efdc:0xff162f33;
-        accent=dark?0xff78daca:0xff12635b;
+        ink=getColor(R.color.ink);
+        accent=getColor(R.color.accent);
         ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(dark?0xff11292e:0xfff5f5ef);
+        scroll.setBackgroundColor(getColor(R.color.canvas));
         page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setPadding(dp(20),dp(18),dp(20),dp(24));
         scroll.addView(page);
         LinearLayout shell=new LinearLayout(this);
         shell.setOrientation(LinearLayout.VERTICAL);
-        shell.setBackgroundColor(dark?0xff11292e:0xfff5f5ef);
+        shell.setBackgroundColor(getColor(R.color.canvas));
         shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         shell.setOnApplyWindowInsetsListener((v,insets)->{
             v.setPadding(insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),
@@ -147,7 +148,7 @@ public class Phone extends Activity {
         title.setText("TransFur  "+BuildConfig.VERSION_NAME);
         title.setTextSize(21);
         title.setTypeface(null,Typeface.BOLD);
-        title.setTextColor(ink);
+        title.setTextColor(getColor(R.color.fox));
         title.setPadding(dp(14),0,0,0);
         brand.addView(title,new LinearLayout.LayoutParams(0,-2,1));
         Button help=new Button(this);
@@ -160,11 +161,13 @@ public class Phone extends Activity {
         page.addView(brand);
         device=text("",15);
         LinearLayout strip=new LinearLayout(this);
+        strip.setBackgroundResource(R.color.menu);
         strip.setPadding(dp(12),dp(8),dp(12),dp(8));
         shell.addView(strip);
         device.setPadding(dp(14),dp(14),dp(14),dp(14));
         android.graphics.drawable.GradientDrawable card=new android.graphics.drawable.GradientDrawable();
-        card.setColor(dark?0xff244449:0xffdcedea);
+        card.setColor(getColor(R.color.surface));
+        device.setTextColor(accent);
         card.setCornerRadius(dp(18));
         device.setBackground(card);
         String[] labels={"Files","Devices","Sync"};
@@ -227,8 +230,10 @@ public class Phone extends Activity {
             .setPositiveButton("Choose folder", (d,w)->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),14))
             .setNeutralButton("Inbox only",(d,w)->prefs.edit().remove("destination").apply()).show());
         status=text("",15);
+        status.setTextColor(accent);
         meter=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         meter.setMax(1000);
+        meter.setProgressBackgroundTintList(getColorStateList(R.color.track));
         meter.setProgressTintList(android.content.res.ColorStateList.valueOf(accent));
         page.addView(meter,-1,dp(16));
         action("Pause",()->Transfers.pause(prefs));

@@ -1,0 +1,14 @@
+<resources>
+    <color name="canvas">#10262f</color>
+    <color name="ink">#eff9fb</color>
+    <color name="surface">#193743</color>
+    <color name="button">#234653</color>
+    <color name="menu">#0c1f28</color>
+    <color name="outline">#416472</color>
+    <color name="accent">#54e3c5</color>
+    <color name="selection">#43dbc0</color>
+    <color name="on_selection">#062d2c</color>
+    <color name="track">#294955</color>
+    <color name="fox">#ff995e</color>
+    <color name="hint">#b1cbd4</color>
+</resources>
