@@ -60,6 +60,7 @@ public final class Transfers extends Service {
         return START_NOT_STICKY;
     }
     void process() throws Exception {
+        prefs.edit().remove("copyFailed").apply();
         int parallel=prefs.contains("bluetooth")?1:Math.min(4,Math.max(1,prefs.getInt("parallel",2)));
         // Leave room for the activity, TLS buffers and the service on small heaps.
         int memorySlots=(int)Math.max(1,Runtime.getRuntime().maxMemory()/(16L*1024*1024));
@@ -81,7 +82,7 @@ public final class Transfers extends Service {
                 catch(ExecutionException e) { failure=new IOException(e.getCause().getMessage(),e.getCause()); }
                 if(failure!=null) throw failure;
             }
-            if(!paused) status("Complete · received files are in the inbox");
+            if(!paused) status(prefs.getBoolean("copyFailed",false)?"Inbox retained · check destination for incomplete copies":"Complete · received files are in the inbox");
         } finally { pool.shutdownNow(); }
     }
     void processOne(JSONObject job) throws Exception {
@@ -92,6 +93,7 @@ public final class Transfers extends Service {
         int attempt = 0;
         Path sync = getFilesDir().toPath().resolve("Sync");
         Files.createDirectories(sync);
+        boolean exportFailed=false;
         while (!paused) {
             String name = Transfer.safe(job.getString("name"));
             String mode = job.getString("mode");
@@ -122,7 +124,7 @@ public final class Transfers extends Service {
                         l.out.flush();
                         Path inbox = "syncPull".equals(mode) ? sync : getFilesDir().toPath().resolve("Inbox");
                         Files.createDirectories(inbox);
-                        skipped=Transfer.receive(inbox,l.in,l.out,(n,s)->n.equals(name),meter::progress,n->{
+                        Path received=Transfer.receive(inbox,l.in,l.out,(n,s)->n.equals(name),meter::progress,n->{
                             if ("syncPull".equals(mode)) return Transfer.Conflict.SKIP;
                             String choice=prefs.getString("conflictChoice","");
                             if (!prefs.getBoolean("applyAll",false) && !name.equals(prefs.getString("choiceName",""))) choice="";
@@ -131,7 +133,15 @@ public final class Transfers extends Service {
                                 throw new IOException("Select Resume to resolve the name conflict");
                             }
                             return Transfer.Conflict.valueOf(choice);
-                        })==null;
+                        });
+                        skipped=received==null;
+                        if(!skipped && mode.equals("get") && !job.optString("destination").isEmpty()) {
+                            try { Destination.copy(getContentResolver(),job.getString("destination"),received); }
+                            catch(Exception ex) {
+                                exportFailed=true;
+                                prefs.edit().putBoolean("copyFailed",true).apply();
+                            }
+                        }
                     }
                 }
             } catch (Transfer.Skipped skip) { skipped=true; }
@@ -151,7 +161,7 @@ public final class Transfers extends Service {
                 if (Jobs.of(this).empty() || (!prefs.getBoolean("applyAll",false) && name.equals(prefs.getString("choiceName",""))))
                     update.remove("conflictChoice").remove("applyAll").remove("choiceName");
                 long elapsed=SystemClock.elapsedRealtime()-started;
-                String log=java.time.LocalDateTime.now().withNano(0)+" · "+(skipped?"Skipped":mode+" · confirmed")+" · "+name+" · "+meter.total+" bytes · "+elapsed+" ms\n"+prefs.getString("history","");
+                String log=java.time.LocalDateTime.now().withNano(0)+" · "+(skipped?"Skipped":exportFailed?"Inbox verified · destination copy failed":mode+" · confirmed")+" · "+name+" · "+meter.total+" bytes · "+elapsed+" ms\n"+prefs.getString("history","");
                 if (!update.putString("history",
                         log.substring(0,Math.min(10000,log.length()))).commit()) throw new IOException("Cannot save queue");
             }

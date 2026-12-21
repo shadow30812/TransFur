@@ -22,6 +22,20 @@ public class HostTest {
     }
     @After public void stop() throws Exception { if(server!=null) server.close(); }
     Link open() throws Exception { return new Link(Link.dial("127.0.0.1",port,server.fingerprint)); }
+    @Test public void readOnlyPhoneCatalogueUsesOnlyOfferedIndexes() throws Exception {
+        String[] names={"photos/猫.png","documents/note.txt"};
+        server.picker=items->Arrays.equals(items,names)?new int[]{1}:new int[0];
+        try(Link link=open()) {
+            link.login(token,"catalog");
+            assertArrayEquals(new int[]{1},Catalog.offer(link,names));
+        }
+        server.picker=items->new int[]{2};
+        try(Link link=open()) {
+            link.login(token,"catalog");
+            assertThrows(IOException.class,()->Catalog.offer(link,names));
+        }
+        assertTrue(server.offers.isEmpty());
+    }
     @Test(timeout=30000) public void slowLocalRelayDoesNotExhaustReceiptTimeout() throws Exception {
         // Simulate a bridge draining one block over four seconds. The receipt
         // deadline is shorter, so the writer must not queue the entire block.

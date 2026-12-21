@@ -19,6 +19,7 @@ final class Host implements Closeable {
     private java.util.function.Consumer<String> statusSink;
     final String fingerprint;
     final Pairings pairings;
+    volatile Catalog.Picker picker=names->new int[0];
     volatile String clipboard = "";
     volatile java.util.function.Consumer<String> acceptText = t -> {};
     private volatile javax.jmdns.JmDNS discovery;
@@ -253,6 +254,7 @@ final class Host implements Closeable {
                 link.out.writeBoolean(true);
                 link.out.flush();
             }
+            case "catalog" -> Catalog.browse(link,picker);
             case "list" -> {
                 var snapshot = new TreeMap<>(offers);
                 link.out.writeInt(snapshot.size());

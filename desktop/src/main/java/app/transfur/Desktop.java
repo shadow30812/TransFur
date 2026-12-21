@@ -478,6 +478,25 @@ public class Desktop {
         window.setLocationRelativeTo(null);
         if (preview) { window.addNotify(); window.validate(); return; }
         window.setVisible(true);
+        host.picker=items->{
+            FutureTask<int[]> select=new FutureTask<>(()->{
+                JList<String> choices=new JList<>(items);
+                choices.setCellRenderer(new DefaultListCellRenderer() {
+                    public Component getListCellRendererComponent(JList<?> list,Object value,int i,boolean selected,boolean focus) {
+                        putClientProperty("html.disable",true);
+                        return super.getListCellRendererComponent(list,value,i,selected,focus);
+                    }
+                });
+                JScrollPane view=new JScrollPane(choices);
+                view.setPreferredSize(new java.awt.Dimension(540,360));
+                return JOptionPane.showConfirmDialog(window,new Object[]{"Select files to request. Confirm on the phone within two minutes.",view},
+                    "Browse phone folder",JOptionPane.OK_CANCEL_OPTION)==JOptionPane.OK_OPTION?
+                    choices.getSelectedIndices():new int[0];
+            });
+            SwingUtilities.invokeLater(select);
+            try { return select.get(120,java.util.concurrent.TimeUnit.SECONDS); }
+            catch(Exception ex) { throw new IOException("Folder request expired",ex); }
+        };
         host.history=this::record;
         host.conflict=this::conflict;
         host.acceptText=this::receiveClipboard;

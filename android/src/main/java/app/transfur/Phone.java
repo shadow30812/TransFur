@@ -208,6 +208,12 @@ public class Phone extends Activity {
             .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true),10));
         action("Send folder",()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),11));
         action("Receive from PC",this::browse);
+        action("Let PC browse a folder",()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),13));
+        action("Where to save received files",()->new AlertDialog.Builder(this)
+            .setTitle("Keep verified originals in Inbox")
+            .setMessage("Optional extra copies go directly into the selected folder. Check free space first. A failed copy may leave an incomplete document.")
+            .setPositiveButton("Choose folder", (d,w)->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),14))
+            .setNeutralButton("Inbox only",(d,w)->prefs.edit().remove("destination").apply()).show());
         status=text("",15);
         meter=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         meter.setMax(1000);
@@ -403,6 +409,15 @@ public class Phone extends Activity {
     @Override protected void onActivityResult(int req,int result,Intent data) {
         super.onActivityResult(req,result,data);
         if (result!=RESULT_OK || data==null) return;
+        if(req==14) {
+            try {
+                Uri folder=Objects.requireNonNull(data.getData());
+                getContentResolver().takePersistableUriPermission(folder,Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                prefs.edit().putString("destination",folder.toString()).apply();
+                message("New downloads will also be copied to the selected folder");
+            } catch(Exception e) { message("Could not retain folder access"); }
+            return;
+        }
         if (req==12) {
             new Thread(()->{
                 try {
@@ -425,7 +440,7 @@ public class Phone extends Activity {
                 } catch(Exception e) { message("Copy stopped · "+e.getMessage()); }
             }).start();
         } else if (req==10) importFiles(data,true);
-        else if (req==11) {
+        else if (req==11 || req==13) {
             Uri tree=data.getData();
             new Thread(()->{
                 try {
@@ -434,6 +449,22 @@ public class Phone extends Activity {
                     String id=DocumentsContract.getTreeDocumentId(tree);
                     Uri doc=DocumentsContract.buildDocumentUriUsingTree(tree,id);
                     walk(tree,id,name(doc)+"/",jobs,0);
+                    if(req==13) {
+                        String[] peer=prefs.getString("key","").split("[|]");
+                        if(peer.length!=3) throw new IOException("Pair a PC first");
+                        String[] names=new String[jobs.length()];
+                        for(int i=0;i<names.length;i++) names[i]=jobs.getJSONObject(i).getString("name");
+                        message("Select files on the PC within two minutes");
+                        try(var socket=Routes.connect(this,prefs,peer); Link l=new Link(socket)) {
+                            l.login(peer[2],"catalog");
+                            JSONArray selected=new JSONArray();
+                            for(int index:Catalog.offer(l,names)) selected.put(jobs.getJSONObject(index));
+                            showWhenAlive(()->{
+                                if(String.join("|",peer).equals(prefs.getString("key",""))) confirm(selected);
+                            });
+                        }
+                        return;
+                    }
                     showWhenAlive(()->confirm(jobs));
                 } catch(Exception e) { message(e.toString()); }
             }).start();
@@ -457,6 +488,7 @@ public class Phone extends Activity {
         return Transfer.safe(s);
     }
     void walk(Uri tree,String id,String prefix,JSONArray jobs,int depth) throws Exception {
+        if(jobs.length()>10000) throw new IOException("Choose a smaller folder");
         if(depth>=64) throw new IOException("Folder too deep");
         Uri children=DocumentsContract.buildChildDocumentsUriUsingTree(tree,id);
         try (Cursor c=getContentResolver().query(children,new String[]{"document_id","_display_name","mime_type"},null,null,null)) {
@@ -498,6 +530,10 @@ public class Phone extends Activity {
             .setPositiveButton("Continue",(d,w)->{
                 if(!prefs.contains("key")) { message("Pair your PC first"); return; }
                 try {
+                    for(int i=0;i<jobs.length();i++) {
+                        JSONObject entry=jobs.getJSONObject(i);
+                        if("get".equals(entry.optString("mode"))) entry.put("destination",prefs.getString("destination",""));
+                    }
                     Jobs.of(this).append(jobs,false);
                     if(!Transfers.running) resumeQueue(); else message("Added to the queue");
                 } catch(Exception e) { message(e.toString()); }
