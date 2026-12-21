@@ -375,14 +375,20 @@ public class Desktop {
         JPanel title = new JPanel(new BorderLayout(12,0));
         title.add(new JLabel(new ImageIcon(icon.getScaledInstance(56,56,Image.SCALE_SMOOTH))),BorderLayout.WEST);
         JPanel identity=new JPanel(new GridLayout(2,1));
-        identity.add(new JLabel("<html><h2>TransFur  "+version()+"</h2></html>"));
+        JLabel brand=new JLabel("TransFur  "+version());
+        brand.setFont(brand.getFont().deriveFont(Font.BOLD,21f));
+        brand.setForeground(UIManager.getColor("TransFur.brand"));
+        identity.add(brand);
+        networkLabel.setForeground(UIManager.getColor("TransFur.highlight"));
         identity.add(networkLabel);
         updateNetworkLabel();
         title.add(identity);
         JPanel pairing=new JPanel(new FlowLayout(FlowLayout.RIGHT));
         pairing.add(directButton);
         pairing.add(button("PC connects",this::configurePhone));
-        pairing.add(button("Pair phone", this::pair));
+        JButton pairPhone=button("Pair phone",this::pair);
+        pairPhone.putClientProperty("FlatLaf.styleClass","pair");
+        pairing.add(pairPhone);
         title.add(pairing,BorderLayout.EAST);
         main.add(title,BorderLayout.NORTH);
         JPanel files = new JPanel(new BorderLayout(0,10));
@@ -402,7 +408,9 @@ public class Desktop {
         });
         files.add(new JScrollPane(list));
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        actions.add(button("Share files",this::select));
+        JButton shareFiles=button("Share files",this::select);
+        shareFiles.putClientProperty("FlatLaf.styleClass","share");
+        actions.add(shareFiles);
         actions.add(button("Stop sharing",()->{
             for (String n : list.getSelectedValuesList()) { host.offers.remove(n); names.removeElement(n); }
         }));
@@ -421,6 +429,7 @@ public class Desktop {
 
         JPanel footer = new JPanel(new GridLayout(2,1,0,8));
         status.putClientProperty("html.disable",true);
+        status.setForeground(UIManager.getColor("TransFur.highlight"));
         footer.add(status);
         footer.add(bar);
         main.add(footer,BorderLayout.SOUTH);
@@ -583,9 +592,9 @@ public class Desktop {
                 dark=theme.inputReader().lines().anyMatch(s->s.contains("prefer-dark"));
             else theme.destroy();
         } catch(Exception ignored) {}
+        FlatLaf.registerCustomDefaultsSource("app.transfur.theme");
         if (dark) FlatDarkLaf.setup();
         else FlatLightLaf.setup();
-        UIManager.put("Button.arc",16);
         SwingUtilities.invokeLater(()->{
             try { new Desktop(Path.of(System.getProperty("user.home"),".transfur")).open(false); }
             catch(Exception e) { JOptionPane.showMessageDialog(null,e.toString(),"TransFur",JOptionPane.ERROR_MESSAGE); }

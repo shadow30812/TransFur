@@ -74,7 +74,6 @@ final class Dashboard extends JPanel {
         JToggleButton nav=new JToggleButton(label);
         nav.setHorizontalAlignment(SwingConstants.LEFT);
         nav.setMargin(new Insets(6,15,6,22));
-        nav.putClientProperty("FlatLaf.style","selectedBackground: #17665f; selectedForeground: #ffffff");
         group.add(nav);
         rail.add(nav);
         pages.add(content,label);
