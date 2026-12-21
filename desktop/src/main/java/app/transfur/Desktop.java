@@ -408,8 +408,9 @@ public class Desktop {
         });
         actions.add(pause);
         files.add(actions,BorderLayout.SOUTH);
-        main.add(files);
+
         JPanel footer = new JPanel(new GridLayout(2,1,0,8));
+        status.putClientProperty("html.disable",true);
         footer.add(status);
         footer.add(bar);
         main.add(footer,BorderLayout.SOUTH);
@@ -468,9 +469,12 @@ public class Desktop {
             catch(IOException ex) { report(host.sync.toString()); }
         });
         menus.add(sync);
+        Dashboard dashboard=new Dashboard(this,files,options,sync,activity);
+        main.add(dashboard);
         window.setJMenuBar(menus);
         window.setContentPane(main);
-        window.setSize(720,520);
+        window.setSize(920,680);
+        window.setMinimumSize(new java.awt.Dimension(750,610));
         window.setLocationRelativeTo(null);
         if (preview) { window.addNotify(); window.validate(); return; }
         window.setVisible(true);
@@ -480,7 +484,7 @@ public class Desktop {
         host.advertise(this::report);
         host.start(this::approve,(name,saved,size)->SwingUtilities.invokeLater(()->{
             bar.setValue(size==0 ? 1000 : (int)(1000.0*saved/size));
-            status.setText("Saved "+saved+" / "+size+" bytes · "+name);
+            dashboard.progress(name,saved,size);
         }),this::report);
         restorePhone();
         Runtime.getRuntime().addShutdownHook(new Thread(()->{

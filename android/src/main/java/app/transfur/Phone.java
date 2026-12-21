@@ -78,11 +78,16 @@ public class Phone extends Activity {
         b.setAllCaps(false);
         b.setOnClickListener(v->run.run());
         boolean main=label.equals("Send files") || label.equals("Scan PC code") || label.equals("Compare and sync");
+        if(main) {
+            b.setTypeface(null,Typeface.BOLD);
+            b.setMinHeight(dp(60));
+            b.setTextSize(17);
+        }
         b.setTextColor(main?0xffffffff:ink);
         b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         b.setPadding(dp(18),dp(10),dp(18),dp(10));
         android.graphics.drawable.GradientDrawable shape=new android.graphics.drawable.GradientDrawable();
-        shape.setColor(main?0xff12635b:(dark?0xff213c41:0xffffffff));
+        shape.setColor(main?0xffb54318:(dark?0xff213c41:0xffffffff));
         shape.setCornerRadius(dp(14));
         b.setBackground(new android.graphics.drawable.RippleDrawable(
             android.content.res.ColorStateList.valueOf(0x30878787),shape,null));
@@ -121,9 +126,18 @@ public class Phone extends Activity {
         scroll.setBackgroundColor(dark?0xff11292e:0xfff5f5ef);
         page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(24),dp(48),dp(24),dp(56));
+        page.setPadding(dp(20),dp(18),dp(20),dp(24));
         scroll.addView(page);
-        setContentView(scroll);
+        LinearLayout shell=new LinearLayout(this);
+        shell.setOrientation(LinearLayout.VERTICAL);
+        shell.setBackgroundColor(dark?0xff11292e:0xfff5f5ef);
+        shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        shell.setOnApplyWindowInsetsListener((v,insets)->{
+            v.setPadding(insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),
+                insets.getSystemWindowInsetRight(),insets.getSystemWindowInsetBottom());
+            return insets;
+        });
+        setContentView(shell);
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.drawable.transfur);
         LinearLayout brand=new LinearLayout(this);
@@ -139,7 +153,13 @@ public class Phone extends Activity {
         page.addView(brand);
         device=text("",15);
         LinearLayout strip=new LinearLayout(this);
-        page.addView(strip);
+        strip.setPadding(dp(12),dp(8),dp(12),dp(8));
+        shell.addView(strip);
+        device.setPadding(dp(14),dp(14),dp(14),dp(14));
+        android.graphics.drawable.GradientDrawable card=new android.graphics.drawable.GradientDrawable();
+        card.setColor(dark?0xff244449:0xffdcedea);
+        card.setCornerRadius(dp(18));
+        device.setBackground(card);
         String[] labels={"Files","Devices","Sync"};
         for(int i=0;i<3;i++) {
             int index=i;
@@ -147,8 +167,8 @@ public class Phone extends Activity {
             tabs[i].setText(labels[i]);
             tabs[i].setAllCaps(false);
             tabs[i].setPadding(0,0,0,0);
-            tabs[i].setOnClickListener(v->section(index));
-            strip.addView(tabs[i],new LinearLayout.LayoutParams(0,dp(46),1));
+            tabs[i].setOnClickListener(v->{ section(index); scroll.scrollTo(0,0); });
+            strip.addView(tabs[i],new LinearLayout.LayoutParams(0,dp(50),1));
             sections[i]=new LinearLayout(this);
             sections[i].setOrientation(LinearLayout.VERTICAL);
             page.addView(sections[i]);
