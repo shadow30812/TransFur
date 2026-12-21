@@ -87,7 +87,7 @@ public class Phone extends Activity {
         b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         b.setPadding(dp(18),dp(10),dp(18),dp(10));
         android.graphics.drawable.GradientDrawable shape=new android.graphics.drawable.GradientDrawable();
-        shape.setColor(main?0xffb54318:(dark?0xff213c41:0xffffffff));
+        shape.setColor(main?0xff12635b:(dark?0xff213c41:0xffffffff));
         shape.setCornerRadius(dp(14));
         b.setBackground(new android.graphics.drawable.RippleDrawable(
             android.content.res.ColorStateList.valueOf(0x30878787),shape,null));
