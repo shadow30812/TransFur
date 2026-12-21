@@ -452,6 +452,12 @@ public class Desktop {
         menus.add(options);
         JMenu activity=new JMenu("Activity");
         activity.add("Transfer history").addActionListener(e->history());
+        activity.add("Benchmark storage and encryption").addActionListener(e->new Thread(()->{
+            try {
+                String result=Benchmark.measure(home);
+                SwingUtilities.invokeLater(()->JOptionPane.showMessageDialog(window,result));
+            } catch(Exception ex) { report(ex.getMessage()); }
+        }).start());
         menus.add(activity);
         JMenu sync = new JMenu("Folder sync");
         JCheckBoxMenuItem enable = new JCheckBoxMenuItem("Share the Sync folder with paired phones");

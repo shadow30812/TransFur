@@ -69,14 +69,14 @@ public final class Transfer {
             for (int i = 0; i < blocks; i++) {
                 int n = length(i, size);
                 f.readFully(buffer, 0, n);
-                whole.update(buffer, 0, n);
+                if(blocks>1) whole.update(buffer, 0, n);
                 hashes[i] = hash(buffer, n);
                 out.write(hashes[i]);
             }
             var current=Files.readAttributes(source,java.nio.file.attribute.BasicFileAttributes.class,NOFOLLOW_LINKS);
             require(initial.size()==size && current.size()==size && initial.lastModifiedTime().equals(current.lastModifiedTime())
                     && Objects.equals(initial.fileKey(),current.fileKey()),"Source changed during preparation");
-            out.write(whole.digest());
+            out.write(blocks==1 ? hashes[0] : whole.digest());
             out.flush();
             byte[] bits = new byte[(blocks + 7) / 8];
             in.readFully(bits);
@@ -90,9 +90,16 @@ public final class Transfer {
             ArrayDeque<Integer> pending = new ArrayDeque<>();
             for (int i = missing.nextSetBit(0); i >= 0; i = missing.nextSetBit(i+1)) {
                 int n = length(i, size);
-                f.seek((long)i * BLOCK);
-                f.readFully(buffer, 0, n);
-                require(Arrays.equals(hash(buffer, n), hashes[i]), "Source changed");
+                // A single block already holds the exact snapshot that produced the manifest.
+                if(blocks>1) {
+                    f.seek((long)i * BLOCK);
+                    f.readFully(buffer, 0, n);
+                    require(Arrays.equals(hash(buffer, n), hashes[i]), "Source changed");
+                } else {
+                    var now=Files.readAttributes(source,java.nio.file.attribute.BasicFileAttributes.class,NOFOLLOW_LINKS);
+                    require(now.size()==size && now.lastModifiedTime().equals(initial.lastModifiedTime())
+                            && Objects.equals(now.fileKey(),initial.fileKey()),"Source changed");
+                }
                 Blocks.write(out,buffer,n);
                 out.flush();
                 pending.add(n);

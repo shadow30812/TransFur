@@ -172,8 +172,9 @@ public class Phone extends Activity {
             try(var socket=Routes.connect(this,prefs,key); Link l=new Link(socket)) {
                 l.login(key[2],"speed");
                 double[] rates=l.measure(prefs.contains("bluetooth"));
-                showWhenAlive(()->new AlertDialog.Builder(this).setTitle("Network throughput")
-                    .setMessage(String.format(Locale.ROOT,"To PC    %.2f MB/s\nTo phone    %.2f MB/s\n\nFile verification and storage can lower transfer speeds.",rates[0],rates[1]))
+                String baseline=Benchmark.measure(getCacheDir().toPath());
+                showWhenAlive(()->new AlertDialog.Builder(this).setTitle("Encrypted throughput")
+                    .setMessage(String.format(Locale.ROOT,"To PC    %.2f MB/s\nTo phone    %.2f MB/s\n\n%s",rates[0],rates[1],baseline))
                     .setPositiveButton("Close",null).show());
             } catch(Exception e) { message(e.toString()); }
         }).start());
