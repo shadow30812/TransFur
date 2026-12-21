@@ -155,6 +155,14 @@ public final class Transfer {
     }
     public interface Resolve { Conflict choose(String name) throws IOException; }
 
+    // Hold a conservative budget across concurrent writers, including different inboxes.
+    private static long reserved;
+    static synchronized void reserve(long available,long needed) throws IOException {
+        require(needed>=0 && (needed==0 || needed<=available-reserved),
+            "Not enough free space. Saved ranges retained.");
+        reserved+=needed;
+    }
+    static synchronized void release(long bytes) { reserved-=bytes; }
     private static final Set<Path> active = new HashSet<>();
     public static Path receive(Path root, DataInputStream in, DataOutputStream out,
                                Approval approve, Progress progress) throws IOException {
@@ -182,6 +190,7 @@ public final class Transfer {
         identity.update(digest);
         for (byte[] block : hashes) identity.update(block);
         Path part = root.resolve(".transfur-" + hex(identity.digest()) + ".part");
+        long held=0;
         synchronized (active) { require(active.add(part), "Transfer already active"); }
         try {
             byte[] buf = new byte[(int)Math.min(BLOCK,Math.max(1,size))];
@@ -209,6 +218,7 @@ public final class Transfer {
                 }
             }
             if (duplicate) {
+                progress.update(name,size,size);
                 out.write(new byte[(blocks + 7) / 8]);
             } else {
                 try { Files.createFile(part); } catch (FileAlreadyExistsException ignored) {}
@@ -231,7 +241,8 @@ public final class Transfer {
                         missing.set(i);
                     }
                     long free = root.toFile().getUsableSpace();
-                    require(free == 0 || size - saved <= free, "Not enough free space. Saved ranges retained.");
+                    reserve(free,size-saved);
+                    held=size-saved;
                     progress.update(name, saved, size);
                     out.write(Arrays.copyOf(missing.toByteArray(), (blocks + 7) / 8));
                     out.flush();
@@ -267,6 +278,6 @@ public final class Transfer {
             out.writeBoolean(true);
             out.flush();
             return dest;
-        } finally { synchronized (active) { active.remove(part); } }
+        } finally { release(held); synchronized (active) { active.remove(part); } }
     }
 }

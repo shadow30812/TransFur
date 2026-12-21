@@ -8,8 +8,8 @@ android {
         minSdk 29
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         targetSdk 35
-        versionCode 2
-        versionName '0.2-dev'
+        versionName rootProject.file('VERSION').text.trim()
+        versionCode rootProject.file('VERSION').text.trim().replace('.', '').toInteger()
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

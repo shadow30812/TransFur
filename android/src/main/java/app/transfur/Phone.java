@@ -33,7 +33,7 @@ public class Phone extends Activity {
                 runOnUiThread(()->page.postDelayed(()->{
                     if(isDestroyed() || isFinishing() || !hasWindowFocus()) return;
                     if(!Transfers.running && !prefs.getBoolean("paused",false) && prefs.contains("key")
-                        && !"[]".equals(prefs.getString("queue","[]")) && !prefs.contains("conflictName")
+                        && !Jobs.of(Phone.this).empty() && !prefs.contains("conflictName")
                         && prefs.getBoolean("interrupted",false)) resumeQueue();
                     if(prefs.getBoolean("auto",false) && SystemClock.elapsedRealtime()-lastSync>5000) sync(true);
                 },1200));
@@ -105,6 +105,14 @@ public class Phone extends Activity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         prefs=getSharedPreferences(Transfers.PREF,0);
+        try {
+            if(!Jobs.of(this).empty() && !Transfers.running && state==null)
+                prefs.edit().putString("status","Unfinished transfers · choose Resume or inspect pending files").apply();
+        } catch(android.database.SQLException e) {
+            message("Could not open transfer queue. Free storage and retry. App data retained.");
+            finish();
+            return;
+        }
         if (getActionBar()!=null) getActionBar().hide();
         dark=(getResources().getConfiguration().uiMode & 48)==32;
         ink=dark?0xfff8efdc:0xff162f33;
@@ -186,12 +194,14 @@ public class Phone extends Activity {
         page.addView(meter,-1,dp(16));
         action("Pause",()->Transfers.pause(prefs));
         action("Resume",this::resumeQueue);
+        action("Pending files · retry or remove",this::pending);
         action("Clear pending queue",()->{
             if (Transfers.running) { message("Pause first"); return; }
             new AlertDialog.Builder(this).setTitle("Clear remaining jobs?")
               .setMessage("Saved blocks and original files will stay on disk. Select the same files to resume later.")
               .setNegativeButton("Cancel",null).setPositiveButton("Clear",(d,w)->
-                  prefs.edit().remove("conflictName").remove("conflictChoice").remove("applyAll").putString("queue","[]").putString("status","Queue cleared").apply()).show();
+                  { try { Jobs.of(this).clear(); } catch(Exception e) { message("Queue could not be cleared"); return; }
+                  prefs.edit().remove("conflictName").remove("conflictChoice").remove("applyAll").putString("status","Queue cleared").apply(); }).show();
         });
         action("Inbox · save to Downloads",()->inbox("Inbox"));
         page=sections[2];
@@ -338,7 +348,7 @@ public class Phone extends Activity {
         }
         String[] old = prefs.getString("key","").split("[|]");
         if (Transfers.running || (old.length==3 && !code.contains("|"+old[1]+"|")
-                && !prefs.getString("queue","[]").equals("[]"))) {
+                && !Jobs.of(this).empty())) {
             message("Finish your current queue before changing PCs"); return;
         }
         String[] candidate=code.split("[|]");
@@ -352,7 +362,7 @@ public class Phone extends Activity {
                 String token=link.in.readUTF();
                 if(!token.matches("[a-f0-9]{64}")) throw new IOException("Invalid device key");
                 runOnUiThread(()->{
-                    if(Transfers.running || (!prefs.getString("queue","[]").equals("[]") &&
+                    if(Transfers.running || (!Jobs.of(this).empty() &&
                         !prefs.getString("key","").contains("|"+candidate[1]+"|"))) {
                         message("Current queue belongs to a different PC"); return;
                     }
@@ -467,14 +477,33 @@ public class Phone extends Activity {
             .setPositiveButton("Continue",(d,w)->{
                 if(!prefs.contains("key")) { message("Pair your PC first"); return; }
                 try {
-                    Transfers.append(prefs,jobs);
+                    Jobs.of(this).append(jobs,false);
                     if(!Transfers.running) resumeQueue(); else message("Added to the queue");
                 } catch(Exception e) { message(e.toString()); }
             }).setNegativeButton("Cancel",null).show();
     }
+    void pending() {
+        try {
+            JSONArray jobs=Jobs.of(this).list(500);
+            if(jobs.length()==0) { message("Queue empty"); return; }
+            String[] names=new String[jobs.length()];
+            for(int i=0;i<names.length;i++) names[i]=jobs.getJSONObject(i).getString("name");
+            new AlertDialog.Builder(this).setTitle("Pending files · first 500").setItems(names,(d,i)->{
+                String id=jobs.optJSONObject(i).optString("id");
+                new AlertDialog.Builder(this).setTitle(names[i]).setMessage("Saved blocks and originals will be kept.")
+                    .setPositiveButton("Retry first",(v,w)->{
+                        if(Transfers.running) { message("Pause first"); return; }
+                        try { Jobs.of(this).first(id); resumeQueue(); } catch(Exception e) { message(e.getMessage()); }
+                    }).setNeutralButton("Remove job",(v,w)->{
+                        if(Transfers.running) { message("Pause first"); return; }
+                        try { Jobs.of(this).remove(id); } catch(Exception e) { message(e.getMessage()); }
+                    }).setNegativeButton("Cancel",null).show();
+            }).show();
+        } catch(Exception e) { message("Cannot read saved jobs"); }
+    }
     void resumeQueue() {
         if(Transfers.running) { message("Transfer still active"); return; }
-        if("[]".equals(prefs.getString("queue","[]"))) { message("Queue empty"); return; }
+        if(Jobs.of(this).empty()) { message("Queue empty"); return; }
         if(prefs.contains("conflictName")) {
             CheckBox remember=new CheckBox(this);
             remember.setText("Apply to all conflicts in this queue");
@@ -530,7 +559,7 @@ public class Phone extends Activity {
     }
     void sync(boolean automatic) {
         lastSync=SystemClock.elapsedRealtime();
-        if(Transfers.running || !"[]".equals(prefs.getString("queue","[]"))) {
+        if(Transfers.running || !Jobs.of(this).empty()) {
             if(!automatic) message("Resume or clear the current queue first");
             return;
         }
@@ -557,8 +586,9 @@ public class Phone extends Activity {
                     if (jobs.length()==0) return;
                     if(!automatic) confirm(jobs);
                     else if(hasWindowFocus() && !Transfers.running && prefs.getBoolean("auto",false)
-                            && "[]".equals(prefs.getString("queue","[]"))
-                            && prefs.edit().putString("queue",jobs.toString()).commit()) resumeQueue();
+                            && Jobs.of(this).empty()
+                            ) try { if(Jobs.of(this).append(jobs,true)) resumeQueue(); }
+                    catch(Exception failure) { message("Cannot save sync jobs"); }
                 });
             } catch(Exception e) { if(!automatic) message("Enable Sync on the paired PC · "+e); }
         }).start();

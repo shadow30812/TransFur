@@ -19,13 +19,6 @@ public final class Transfers extends Service {
     static volatile boolean paused;
     static final Set<Socket> active=ConcurrentHashMap.newKeySet();
     static final Object queueLock=new Object();
-    static void append(SharedPreferences prefs,JSONArray added) throws Exception {
-        synchronized(queueLock) {
-            JSONArray queue=new JSONArray(prefs.getString("queue","[]"));
-            for(int i=0;i<added.length();i++) queue.put(added.getJSONObject(i));
-            if(!prefs.edit().putString("queue",queue.toString()).commit()) throw new IOException("Unable to save queue");
-        }
-    }
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     SharedPreferences prefs;
     NotificationManager manager;
@@ -74,7 +67,7 @@ public final class Transfers extends Service {
         ExecutorService pool=Executors.newFixedThreadPool(parallel);
         try {
             while(!paused) {
-                JSONArray jobs=new JSONArray(prefs.getString("queue","[]"));
+                JSONArray jobs=Jobs.of(this).list(32);
                 if(jobs.length()==0) break;
                 ArrayList<Callable<Void>> batch=new ArrayList<>();
                 Set<String> destinations=new HashSet<>();
@@ -153,19 +146,13 @@ public final class Transfers extends Service {
                 continue;
             } finally { active.removeIf(Socket::isClosed); }
             synchronized(queueLock) {
-                JSONArray jobs=new JSONArray(prefs.getString("queue","[]"));
-                for(int i=0;i<jobs.length();i++) {
-                    if(jobs.getJSONObject(i).optString("id").equals(job.optString("id"))) {
-                        jobs.remove(i);
-                        break;
-                    }
-                }
+                Jobs.of(this).remove(job.getString("id"));
                 SharedPreferences.Editor update=prefs.edit();
-                if (jobs.length()==0 || (!prefs.getBoolean("applyAll",false) && name.equals(prefs.getString("choiceName",""))))
+                if (Jobs.of(this).empty() || (!prefs.getBoolean("applyAll",false) && name.equals(prefs.getString("choiceName",""))))
                     update.remove("conflictChoice").remove("applyAll").remove("choiceName");
                 long elapsed=SystemClock.elapsedRealtime()-started;
-                String log=java.time.LocalDateTime.now().withNano(0)+" · "+(skipped?"Skipped":mode)+" · "+name+" · "+meter.total+" bytes · "+elapsed+" ms\n"+prefs.getString("history","");
-                if (!update.putString("queue",jobs.toString()).putString("history",
+                String log=java.time.LocalDateTime.now().withNano(0)+" · "+(skipped?"Skipped":mode+" · confirmed")+" · "+name+" · "+meter.total+" bytes · "+elapsed+" ms\n"+prefs.getString("history","");
+                if (!update.putString("history",
                         log.substring(0,Math.min(10000,log.length()))).commit()) throw new IOException("Cannot save queue");
             }
             if ("send".equals(mode)) Files.deleteIfExists(file);

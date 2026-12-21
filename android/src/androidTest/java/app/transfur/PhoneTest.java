@@ -178,6 +178,20 @@ public class PhoneTest {
         assertSample(source);
     }
 
+    @Test public void queueRollbackAndPrioritySurviveReopen() throws Exception {
+        Jobs jobs=Jobs.of(InstrumentationRegistry.getInstrumentation().getTargetContext());
+        jobs.clear();
+        try {
+            jobs.append(new org.json.JSONArray("[{id:'a'},{id:'b'}]"),false);
+            assertThrows(android.database.sqlite.SQLiteException.class,
+                ()->jobs.append(new org.json.JSONArray("[{id:'c'},{id:'a'}]"),false));
+            jobs.first("b");
+            jobs.close();
+            assertEquals(2,jobs.list(5).length());
+            assertEquals("b",jobs.list(1).getJSONObject(0).getString("id"));
+        } finally { jobs.clear(); }
+    }
+
     @Test public void foregroundQueueAndResume() throws Exception {
         var args=InstrumentationRegistry.getArguments();
         String pin=args.getString("testPin"), key=args.getString("testKey");
@@ -188,13 +202,16 @@ public class PhoneTest {
         String queue="[{\"id\":\"1\",\"name\":\""+folder+"/service.txt\",\"mode\":\"get\"},"+
                 "{\"id\":\"2\",\"name\":\""+folder+"/other.txt\",\"mode\":\"get\"}]";
         assertTrue(prefs.edit().putString("key","127.0.0.1|"+pin+"|"+key)
-                .putString("queue",queue).commit());
+                .commit());
+        Jobs jobs=Jobs.of(context);
+        jobs.clear();
+        jobs.append(new org.json.JSONArray(queue),false);
         Transfers.pause(prefs);
-        assertEquals(queue,prefs.getString("queue",""));
+        assertEquals(2,jobs.list(3).length());
         try (ActivityScenario<Phone> scenario = ActivityScenario.launch(Phone.class)) {
             scenario.onActivity(Phone::resumeQueue);
-            for(int i=0;i<150 && !"[]".equals(prefs.getString("queue",""));i++) Thread.sleep(100);
-            assertEquals(prefs.getString("status",""),"[]",prefs.getString("queue",""));
+            for(int i=0;i<150 && !jobs.empty();i++) Thread.sleep(100);
+            assertEquals(prefs.getString("status",""),0,jobs.list(1).length());
             assertArrayEquals("verified service download".getBytes(),Files.readAllBytes(
                     context.getFilesDir().toPath().resolve("Inbox/"+folder+"/other.txt")));
             assertArrayEquals("verified service download".getBytes(),Files.readAllBytes(
