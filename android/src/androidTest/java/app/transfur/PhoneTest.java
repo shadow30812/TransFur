@@ -40,6 +40,24 @@ public class PhoneTest {
         }
     }
 
+    @Test public void helpWorksOfflineAndRestoresTopic() {
+        try(ActivityScenario<HelpActivity> scenario=ActivityScenario.launch(HelpActivity.class)) {
+            scenario.onActivity(help->{
+                assertTrue(help.topics.getCount()>=18);
+                help.search.setText("manual pairing");
+                assertTrue(help.topics.getCount()>0);
+                Guide item=(Guide)help.topics.getItemAtPosition(0);
+                assertTrue(item.body.contains("|callback"));
+                help.open(item);
+            });
+            scenario.recreate();
+            scenario.onActivity(help->{
+                assertEquals("manual pairing",help.search.getText().toString());
+                assertEquals("Manual pairing without a camera",help.selected);
+            });
+        }
+    }
+
     @Test public void launchAndRecreate() {
         try (ActivityScenario<Phone> scenario = ActivityScenario.launch(Phone.class)) {
             Phone[] previous=new Phone[1];

@@ -406,10 +406,11 @@ public class Desktop {
         actions.add(button("Stop sharing",()->{
             for (String n : list.getSelectedValuesList()) { host.offers.remove(n); names.removeElement(n); }
         }));
-        actions.add(button("Open inbox",()->{
+        JButton openInbox=button("Open inbox",()->{
             try { new ProcessBuilder("xdg-open",host.inbox.toString()).start(); }
             catch(IOException e) { report(host.inbox.toString()); }
-        }));
+        });
+        actions.add(openInbox);
         JButton pause = new JButton("Pause");
         pause.addActionListener(e->{
             if (host.paused) { host.paused=false; pause.setText("Pause"); report("Ready to resume"); }
@@ -528,15 +529,31 @@ public class Desktop {
             tray.setImageAutoSize(true);
             Runnable show=()->{window.setVisible(true); window.setState(Frame.NORMAL); window.toFront();};
             tray.addActionListener(e->show.run());
-            PopupMenu popup=new PopupMenu();
-            popup.add(new MenuItem("Open TransFur")).addActionListener(e->show.run());
-            popup.add(new MenuItem("Quit")).addActionListener(e->System.exit(0));
-            tray.setPopupMenu(popup);
+            tray.setPopupMenu(trayMenu(show,pause,openInbox,dashboard));
             try {
                 SystemTray.getSystemTray().add(tray);
                 window.setDefaultCloseOperation(JFrame.HIDE_ON_CLOSE);
             } catch (AWTException ignored) {}
         }
+    }
+    private static void shortcut(PopupMenu menu,String name,Runnable action) {
+        menu.add(new MenuItem(name)).addActionListener(e->action.run());
+    }
+    PopupMenu trayMenu(Runnable show,JButton pause,JButton inbox,Dashboard dashboard) {
+        PopupMenu menu=new PopupMenu();
+        shortcut(menu,"Open TransFur",show);
+        menu.addSeparator();
+        shortcut(menu,"Share files",()->{ show.run(); select(); });
+        shortcut(menu,"Open inbox",()->inbox.doClick(0));
+        MenuItem toggle=menu.add(new MenuItem(pause.getText()));
+        toggle.addActionListener(e->pause.doClick(0));
+        pause.addPropertyChangeListener("text",e->toggle.setLabel(pause.getText()));
+        menu.addSeparator();
+        shortcut(menu,"Pair phone",()->{ show.run(); pair(); });
+        shortcut(menu,"Help",()->{ show.run(); dashboard.openHelp(); });
+        menu.addSeparator();
+        shortcut(menu,"Quit",()->System.exit(0));
+        return menu;
     }
     static String version() {
         try(var in=Desktop.class.getResourceAsStream("/VERSION")) {

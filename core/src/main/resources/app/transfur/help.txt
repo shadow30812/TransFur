@@ -1,0 +1,137 @@
+# Pair for the first time
+Use a trusted local network. Both devices can send and receive regardless of which one starts the connection. Neither needs an internet account, USB debugging or a cable.
+
+1. Connect both devices to the same Wi-Fi or join the phone's hotspot from Linux. Open TransFur on both. If Linux asks which interface to use, choose the address on that network.
+2. On Android, open Devices and tap Show phone addresses. Note the private IPv4 address for this connection.
+3. On Linux, choose PC connects. Enter the phone address and choose Connect and pair. Leave the code visible.
+4. On Android, tap Scan PC code. Allow camera access and point the camera at the Linux screen. If you cannot scan, use Enter pairing details instead.
+5. Once Android shows Paired PC, close the code on Linux. Open Files to send or receive. The arrow on Linux identifies the configured addresses. It does not guarantee the phone is online.
+
+# Manual pairing without a camera
+On Linux, use Connect and pair for a PC-initiated connection, or Pair phone for the current connection mode. The field below the QR code contains the full invitation. Select the whole field, even if part of the text is out of view.
+
+On Android, open Devices, then Enter pairing details. Replace any existing text with the entire invitation, including the vertical bars. Tap Pair while the Linux dialog is still open.
+
+The fields are the PC address, certificate fingerprint and one-time key. PC-initiated invitations also end in |callback. Keep that ending. Never share a screenshot or post the invitation. It expires after two minutes, one use or closing the dialog.
+
+An IP address alone only updates an existing pairing. To trust a different PC, finish the old queue first and use a new invitation.
+
+# PC connects and manual IP addresses
+Use this mode if Linux blocks incoming connections. The PC opens the network connection to the phone. You can still transfer in either direction. The phone verifies the PC certificate before sharing data.
+
+Show phone addresses lists local interfaces. A Wi-Fi address often appears beside wlan0, a hotspot beside ap0 and Wi-Fi Direct beside p2p0. For example, if Linux shows 192.168.1.20 and the phone shows 192.168.1.35 on the same home network, enter 192.168.1.35 on Linux. Omit the port, network prefix and web address.
+
+Connect and pair opens a new invitation. Connect reuses the saved pairing. On a paired phone choose Devices, Connection method, then PC connects to this phone. Start a transfer or tap Find paired PC to test the link. Android listens on TCP 49496 during a request.
+
+Reconnect on this network when TransFur opens saves the addresses for future sessions. If the phone address changes, enter the new one on Linux and choose Connect. If the PC address changes, enter its new IP alone in Enter pairing details on Android. Turn off stops Linux retries and removes the saved target. Cancel leaves the settings unchanged.
+
+# Phone connects over Wi-Fi, Ethernet or USB
+On Android choose Connection method, then Wi-Fi, hotspot, Ethernet or USB network. On Linux choose PC connects, then Turn off. Open Pair phone if this is the first connection. Scan the code or enter the full invitation.
+
+Linux must accept incoming TCP 49494 on the selected trusted interface. If the firewall blocks this, use PC connects instead. Avoid exposing this port to the internet.
+
+Ethernet works when the PC can reach the phone through the same router. For a cable, enable USB tethering on Android and select its network interface on Linux. Ordinary USB file transfer mode alone does not create a network. Tethering may use mobile data for other apps.
+
+For a saved pairing, Find paired PC searches the local network and checks the saved certificate. If discovery fails, enter the PC's current IPv4 address in Enter pairing details. Pause before switching modes.
+
+# Wi-Fi Direct and manual network setup
+1. On Android, open Devices, Connection method, Create a Wi-Fi Direct group. Allow Nearby devices or location access if prompted. If group creation fails, turn off the personal hotspot and keep Wi-Fi on.
+2. On Linux, turn off the Bluetooth receiver and finish or pause transfers. Select Wi-Fi Direct. Select the DIRECT- network or type its exact name. Enter the password from the phone. Leave Phone address blank for automatic detection. If that fails, enter the address displayed by Android.
+3. Linux joins a temporary network and starts PC connects. Scan the pairing code the first time. Already paired devices can start a transfer. Switching Wi-Fi may interrupt internet access.
+4. On Linux choose Leave group. TransFur removes the temporary profile and tries to restore the previous network. On Android use Wi-Fi Direct · details or disconnect, then End group. OK only closes the details. If the group remains after a crash, check Android Wi-Fi Direct settings.
+
+Manual alternative when NetworkManager or nmcli is unavailable, including some Flatpak installations. Join the displayed DIRECT- network in Linux Wi-Fi settings, reopen TransFur on that interface and use PC connects with the phone's group address. Disconnect manually in Linux settings afterward.
+
+# Bluetooth without Wi-Fi
+Pair the devices in the system Bluetooth settings first. On Linux open Devices and enable Accept paired Bluetooth connections. With no local network, use the loopback interface if offered. Android users should choose Connection method, Paired Bluetooth device, then the paired computer. Grant Nearby devices access and repeat the selection if requested.
+
+For a new pairing, turn off PC connects before opening Pair phone. Choose Bluetooth on Android before scanning. System Bluetooth pairing and TransFur pairing are separate. Bluetooth tethering is unnecessary for this mode.
+
+Transfers use one file at a time. For larger batches prefer Wi-Fi. If the receiver fails, check BlueZ, Python 3, dbus-python and PyGObject on Linux. The portable archive or AppImage can use host dependencies. Disable the receiver before joining Wi-Fi Direct.
+
+# Send from Android to Linux
+Open Files. Send files opens the document picker and accepts multiple files. Send folder includes subfolders and empty directories. Android Share can also send files to TransFur. Confirm the selection with Continue, then approve each incoming file or folder on Linux. Decline anything unfamiliar.
+
+Android makes a private snapshot before sending. Leave enough room for the snapshot and keep the original available. A temporary Share permission may expire before staging finishes. Select the original again through Send files if needed.
+
+Linux saves ordinary transfers under ~/.transfur/Inbox. Use Open inbox to view them. Sending preserves the source.
+
+# Share from Linux and receive on Android
+In Overview, drag files or folders onto the list, or choose Share files. Every paired phone can request listed items until you stop sharing or exit. Sharing makes items available for pickup. The phone starts the download.
+
+On Android tap Receive from PC, tick the items you want and choose Receive. Receive all selects the whole list. Check the confirmation and choose Continue. Cancel leaves the selection unqueued.
+
+On Linux, select rows and choose Stop sharing to withdraw those offers. This keeps source files and copies already received. After a PC restart, share the same paths again before resuming. Select real files. TransFur skips symbolic links.
+
+# Browse a phone folder from Linux
+On Android, select Let PC browse a folder and grant access to one folder. Its relative names appear in a read-only chooser on Linux. Select items on the PC within two minutes. Review the request on Android and choose Continue to send or Cancel to decline.
+
+The PC cannot browse outside the offered list or delete the originals. For a large folder, offer smaller subfolders with at most 10,000 entries. To browse in the opposite direction, use Receive from PC.
+
+# Inbox, Downloads and custom destinations
+Android keeps received files in the app's private Inbox. Open Inbox · save to Downloads and select one file or Copy all to make verified copies under Downloads/TransFur. View Sync · save to Downloads works the same way for the Sync folder.
+
+Where to save received files lets you choose an additional destination for future downloads. Choose folder opens Android's picker. Pick a writable local folder or supported SD card. Inbox only stops additional copies for new jobs. Existing copies stay where they are.
+
+Extra copies use the file name without its parent folders. A provider may rename duplicates or leave an incomplete document after an interruption. Check available space, verify the copy and retain the inbox original until satisfied. Clearing app data or uninstalling removes the private inbox, queue and Sync files.
+
+# Pause, resume and retry
+Pause on either device interrupts active transfers. If Linux is paused, choose Resume there first. Resume on Android restarts pending work. Reconnect to the same PC and make the original source available. Lost connections trigger a limited number of retries.
+
+Pending files · retry or remove shows up to 500 jobs. Pause first. Retry first moves the selected job to the front and resumes the queue. Remove job takes it out of the queue. Clear pending queue removes all pending jobs after confirmation. Both actions keep originals and saved blocks.
+
+Saved partial files lists staged bytes and short identifiers. On Linux, Inbox shows partial entries. Ask for the same file again to reuse them. TransFur checks each 4 MiB block and requests missing or damaged ranges. The last interrupted block may travel again. A changed source can start a separate partial file. Final verification must finish before a new file appears.
+
+# Duplicate names and conflicts
+An identical file needs no second copy. For different contents under the same name, Keep both gives the incoming file a distinct name. Skip leaves the existing file untouched. Back up and replace moves the old file to a sibling whose name begins with Previous- before publishing the verified replacement.
+
+On Android tap Resume to resolve a waiting conflict. Apply to all conflicts in this queue affects the remaining queue. On Linux Apply to all conflicts this session lasts until you exit or choose Ask about name conflicts again in Settings. If unsure, keep both.
+
+# Folder sync, rules and previews
+On Linux open Folder sync and enable Share the Sync folder with paired phones. Open Sync folder shows ~/.transfur/Sync. Every paired phone can access it while enabled. On Android use Copy files into Sync to import copies. This folder is separate from Inbox.
+
+Sync rules accepts a relative subfolder such as Photos/Trips. Leave it blank for the whole Sync tree. Ignore suffixes accepts a comma-separated list such as .tmp, .bak. Both ways copies missing files in either direction. Phone to PC only uploads. PC to phone only downloads.
+
+Preview changes compares file hashes and shows up to 100 planned changes. Continue leads to confirmation for the planned batch, including changes beyond the preview. Conflicts stay untouched. Sync does not propagate deletions. A missing file can return from the other device.
+
+Sync on opening or reconnecting while the app is visible enables automatic comparisons and copying. Leave it off if you prefer reviewing each run.
+
+# Scheduled folder backups
+On Android choose Schedule folder backup, then Choose folder. Select Camera or another folder you can read. Repeat for additional folders. Each schedule remembers the paired PC and the exclusion suffixes in effect when created.
+
+Android checks roughly every six hours while charging on unmetered Wi-Fi with sufficient storage. System scheduling can delay a run. Unmetered Wi-Fi can still be public. The PC must be reachable with Sync enabled. Keep both devices on a trusted network.
+
+On Linux, Accept new files in Sync/Backups from paired phones this session permits unattended receipt from any paired phone. Each automatic file must fit within half the free space. Other uploads need approval. The setting resets on exit.
+
+Versions accumulate in Sync/Backups by collection, content hash and file name. Check disk space regularly. Manage backups shows the last status. Select a schedule and choose Stop to cancel future runs or Keep to leave it active. Originals and existing versions remain.
+
+# Clipboard, links and privacy
+On Linux, Share clipboard snapshot takes a copy of the current text after confirmation. All paired phones can request it until you choose Clear shared text or exit. Changing the system clipboard does not change that snapshot.
+
+On Android, Get shared PC text previews the snapshot. Copy puts it on your clipboard and Cancel dismisses it. Send clipboard text sends the current text to the paired PC for approval. Android's Share menu also accepts text and URLs. Keep text within 20,000 characters. Avoid sharing passwords or pairing codes.
+
+# Speed, limits and transfer history
+Test connection speed on Android measures encrypted upload and download. The local benchmark reports durable writes, reads with SHA-256 and AES-GCM throughput. Linux offers Benchmark storage and encryption under Activity. These measurements can differ from real file speeds.
+
+Parallel transfers on Android selects one to four simultaneous files for the next batch. Two is a balanced start. Choose one for slow connections or limited memory. Bluetooth always uses one. Linux Settings has Speed limit per connection for new transfers. Zero means unlimited. Several connections can use more than one connection's limit.
+
+Linux Transfers shows progress, speed and estimated time remaining. The footer shows the latest update. Use History or Activity, then Transfer history to search completed entries. Android Files also has Transfer history. Times can include waits for approval.
+
+# Desktop tray, startup and shortcuts
+On Linux, right-click the fox in a supported system tray. Open TransFur restores the window. Share files opens the picker. Open inbox opens received files. Pause or Resume changes the same state as Overview. Pair phone opens a short-lived invitation for the current mode. Help opens this guide. Quit stops the receiver. Pause active transfers before quitting.
+
+With a working tray, closing the window hides it. Without tray support, closing exits. F1 opens Help. If your desktop hides tray icons, check its indicator settings.
+
+With the managed AppImage launcher installed, run bash packaging/gnome.sh autostart from the source folder to enable login startup. Run bash packaging/gnome.sh nautilus for the Scripts menu entry Send with TransFur. The portable TransFur --send FILE command queues a selection too. Open TransFur and approve it before sharing.
+
+# Android notifications and background activity
+Allow notifications to see transfer progress and use Pause or Resume from the notification. If you declined, open Android Settings, Apps, TransFur, Notifications. Add the TransFur tile in the Quick Settings editor to open the app quickly.
+
+Background transfer settings opens guidance and a link to App info. If Realme interrupts work when the screen locks, check Battery usage and allow background activity if desired. Android can still stop long transfers. Reopen the app and inspect pending files before resuming.
+
+# Forget devices and troubleshoot
+On Linux choose Devices, Paired phones and select the device to revoke. Forget all phones revokes everyone after confirmation. Revocation interrupts active connections. Other authorised devices can resume. When the last device is forgotten, Linux removes the saved reconnect target.
+
+Android remembers one PC. After revocation the old label may remain, but its credential no longer works. Scan a fresh invitation to pair again. Avoid clearing app storage to fix a connection problem because that erases private files.
+
+If requests time out, check the addresses and connection method on both devices, resume Linux if paused, and try a trusted hotspot. Guest networks can isolate clients. A loopback address such as 127.0.0.1 cannot reach another device over Wi-Fi. For a stale QR code, close the dialog and open Pair phone again.

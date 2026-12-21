@@ -10,7 +10,7 @@ export PATH="$JAVA_HOME/bin:$PATH"
 export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
 signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
 version=$(<VERSION)
-[[ "$version" =~ ^[0-9]+\.[0-9]+$ ]]
+[[ "$version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
 for file in password android.p12 release.pem; do
     [[ -f "$keys/$file" && $(stat -c %a "$keys/$file") == 600 ]] || exit 1
 done

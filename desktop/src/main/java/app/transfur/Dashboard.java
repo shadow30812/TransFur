@@ -15,12 +15,20 @@ final class Dashboard extends JPanel {
     private final Map<String,Row> rows=new LinkedHashMap<>();
     private final DefaultListModel<String> received=new DefaultListModel<>();
     private final Desktop app;
+    final HelpPanel help=new HelpPanel();
+    final JToggleButton helpButton;
+    void openHelp() { helpButton.doClick(0); }
     private final JLabel title=new JLabel();
     Dashboard(Desktop app,JPanel files,JMenu options,JMenu sync,JMenu activity) {
         super(new BorderLayout(20,10));
         this.app=app;
         JPanel side=new JPanel(new BorderLayout());
-        side.add(rail,BorderLayout.NORTH);
+        JPanel contents=new JPanel(new BorderLayout());
+        contents.add(rail,BorderLayout.NORTH);
+        JScrollPane navigation=new JScrollPane(contents,JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        navigation.setBorder(null);
+        navigation.setPreferredSize(new Dimension(155,360));
+        side.add(navigation);
         add(side,BorderLayout.WEST);
         JPanel body=new JPanel(new BorderLayout(8,12));
         title.setFont(title.getFont().deriveFont(Font.BOLD,20f));
@@ -45,6 +53,8 @@ final class Dashboard extends JPanel {
         page("Clipboard",actions(options,3,4),null);
         page("History",actions(activity,0),null);
         page("Settings",actions(options,1,2),null);
+        helpButton=page("Help",help,()->SwingUtilities.invokeLater(()->help.search.requestFocusInWindow()));
+        registerKeyboardAction(e->openHelp(),KeyStroke.getKeyStroke("F1"),WHEN_IN_FOCUSED_WINDOW);
     }
     private JPanel actions(JMenu menu,int... indexes) {
         JPanel col=new JPanel(new GridLayout(0,1,0,10));

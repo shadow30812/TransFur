@@ -19,6 +19,7 @@
     <application android:label="TransFur" android:icon="@drawable/transfur"
         android:theme="@android:style/Theme.DeviceDefault.DayNight" android:allowBackup="false" android:dataExtractionRules="@xml/data_extraction_rules"
         android:usesCleartextTraffic="false">
+        <activity android:name=".HelpActivity" android:exported="false" android:windowSoftInputMode="stateHidden|adjustResize"/>
         <activity android:name=".Phone" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>

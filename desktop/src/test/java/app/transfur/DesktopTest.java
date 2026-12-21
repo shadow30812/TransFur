@@ -35,6 +35,25 @@ public class DesktopTest {
                 assertTrue(Files.isDirectory(desktop.host.inbox));
                 JButton pause=pauseButton(desktop.window.getContentPane());
                 assertNotNull(pause);
+                Dashboard dashboard=(Dashboard)java.util.Arrays.stream(desktop.window.getContentPane().getComponents())
+                    .filter(Dashboard.class::isInstance).findFirst().orElseThrow();
+                boolean[] shown={false},opened={false};
+                var menu=desktop.trayMenu(()->shown[0]=true,pause,desktop.button("Inbox",()->opened[0]=true),dashboard);
+                java.util.Map<String,MenuItem> choices=new java.util.HashMap<>();
+                for(int i=0;i<menu.getItemCount();i++) choices.put(menu.getItem(i).getLabel(),menu.getItem(i));
+                for(String label:new String[]{"Open TransFur","Share files","Open inbox","Pause","Pair phone","Help","Quit"})
+                    assertTrue(label,choices.containsKey(label));
+                for(String label:new String[]{"Open inbox","Help","Pause"})
+                    choices.get(label).getActionListeners()[0].actionPerformed(null);
+                assertTrue(opened[0] && shown[0] && dashboard.helpButton.isSelected());
+                assertTrue(desktop.host.paused);
+                assertEquals("Resume",choices.get("Pause").getLabel());
+                pause.doClick(0);
+                assertEquals("Pause",choices.get("Pause").getLabel());
+                dashboard.help.search.setText("manual pairing");
+                assertTrue(dashboard.help.article.getText().contains("|callback"));
+                dashboard.help.search.setText("zz-no-match");
+                assertTrue(dashboard.help.article.getText().contains("No matching topics"));
                 JMenuItem sync=desktop.window.getJMenuBar().getMenu(2).getItem(0);
                 // All 8-click sequences of pause/resume and sync on/off.
                 for (int sequence=0;sequence<256;sequence++) {

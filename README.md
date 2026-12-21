@@ -15,6 +15,12 @@ openssl pkeyutl -verify -rawin -pubin -inkey /path/to/TransFur/packaging/release
 sha256sum -c SHA256SUMS
 ```
 
+## In-app help and tray shortcuts
+
+In version 1.0.1, choose **Help** beside the Android app title or in the Linux sidebar. On Linux you can also press **F1**. Both apps include the same offline guide. Search by task, button label or port number. Try “manual pairing” to connect without a camera or “49496” for PC-initiated transfers.
+
+Right-click the fox in a supported Linux system tray to open TransFur, share files, open the inbox, pause or resume, pair a phone, read Help or quit. The pause command reflects the current desktop transfer state.
+
 ## Connect
 
 ### PC connects (no inbound Linux firewall rule)
